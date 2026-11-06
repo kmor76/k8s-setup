@@ -1,0 +1,8 @@
+---
+smoke_namespace: smoke-test
+smoke_keep: false
+smoke_wait_timeout: 300
+smoke_node_ip: "{{ ansible_host | default(ansible_default_ipv4.address) }}"
+smoke_image: nginx:1.27-alpine
+smoke_init_image: busybox:1.36
+smoke_manifest_remote: /tmp/smoke-test.yaml

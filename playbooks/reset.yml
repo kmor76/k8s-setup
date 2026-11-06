@@ -1,0 +1,86 @@
+---
+- name: Reset k3s agents
+  hosts: agent
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Uninstall the k3s agent
+      ansible.builtin.command:
+        cmd: /usr/local/bin/k3s-agent-uninstall.sh
+        removes: /usr/local/bin/k3s-agent-uninstall.sh
+      changed_when: true
+      failed_when: false
+
+    - name: Remove k3s agent leftovers
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/rancher/k3s
+        - /var/lib/rancher/k3s
+        - /usr/local/bin/k3s-install.sh
+        - /etc/cni/net.d/10-calico.conflist
+        - /etc/cni/net.d/calico-kubeconfig
+
+- name: Reset the k3s server
+  hosts: server
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Uninstall the k3s server
+      ansible.builtin.command:
+        cmd: /usr/local/bin/k3s-uninstall.sh
+        removes: /usr/local/bin/k3s-uninstall.sh
+      changed_when: true
+      failed_when: false
+
+    - name: Remove k3s and CNI leftovers
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/rancher/k3s
+        - /var/lib/rancher/k3s
+        - /var/lib/calico
+        - /etc/cni/net.d/10-calico.conflist
+        - /etc/cni/net.d/calico-kubeconfig
+        - /usr/local/bin/k3s-install.sh
+        - /tmp/calico.yaml
+        - /tmp/ingress-nginx.yaml
+        - /tmp/smoke-test.yaml
+
+    - name: Remove local-path data
+      when: reset_storage | default(false) | bool
+      ansible.builtin.file:
+        path: /var/lib/rancher/k3s/storage
+        state: absent
+
+    - name: Remove the user kubeconfig
+      when: ansible_user is defined
+      ansible.builtin.file:
+        path: "~{{ ansible_user }}/.kube/config"
+        state: absent
+
+    - name: Remove k3s entries from the user bashrc
+      when: ansible_user is defined
+      ansible.builtin.lineinfile:
+        path: "~{{ ansible_user }}/.bashrc"
+        regexp: "Added by k3s-ansible"
+        state: absent
+
+- name: Clean up Calico network interfaces
+  hosts: k3s_cluster
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Delete Calico interfaces
+      ansible.builtin.shell:
+        cmd: |
+          set -o pipefail
+          for iface in $(ip -o link show | awk -F': ' '{print $2}' | grep -E '^(cali|vxlan\.calico|tunl0)'); do
+            ip link delete "$iface" || true
+          done
+      args:
+        executable: /bin/bash
+      changed_when: false
+      failed_when: false

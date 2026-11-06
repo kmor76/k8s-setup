@@ -1,0 +1,75 @@
+---
+- name: Read the k3s cluster CIDR
+  when: server_config_yaml is defined
+  ansible.builtin.set_fact:
+    calico_cluster_cidr: "{{ (server_config_yaml | from_yaml)['cluster-cidr'] | default('10.42.0.0/16') }}"
+
+- name: Assert that the Calico pool matches the k3s cluster CIDR
+  ansible.builtin.assert:
+    that:
+      - calico_ipv4pool_cidr == (calico_cluster_cidr | default('10.42.0.0/16'))
+    fail_msg: >-
+      calico_ipv4pool_cidr ({{ calico_ipv4pool_cidr }}) must match the k3s
+      cluster-cidr ({{ calico_cluster_cidr | default('10.42.0.0/16') }}).
+
+- name: Render the Calico manifest on the server
+  ansible.builtin.template:
+    src: "{{ role_path }}/../../files/manifests/calico/calico.yaml.j2"
+    dest: "{{ calico_manifest_remote }}"
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Apply the Calico manifest
+  ansible.builtin.command:
+    cmd: "k3s kubectl apply -f {{ calico_manifest_remote }}"
+  register: calico_apply
+  until: calico_apply.rc == 0
+  retries: 10
+  delay: 6
+  changed_when: >-
+    'created' in calico_apply.stdout or
+    'configured' in calico_apply.stdout or
+    'serverside-applied' in calico_apply.stdout
+
+- name: Wait for the calico-node DaemonSet
+  ansible.builtin.command:
+    cmd: >-
+      k3s kubectl -n {{ calico_namespace }} rollout status ds/calico-node
+      --timeout={{ calico_wait_timeout }}s
+  register: calico_node_status
+  changed_when: false
+  until: calico_node_status.rc == 0
+  retries: "{{ (calico_wait_timeout / 10) | int }}"
+  delay: 10
+
+- name: Wait for the calico-kube-controllers Deployment
+  ansible.builtin.command:
+    cmd: >-
+      k3s kubectl -n {{ calico_namespace }} rollout status deploy/calico-kube-controllers
+      --timeout={{ calico_wait_timeout }}s
+  register: calico_controllers_status
+  changed_when: false
+  until: calico_controllers_status.rc == 0
+  retries: "{{ (calico_wait_timeout / 10) | int }}"
+  delay: 10
+
+- name: Read the default Calico IP pool CIDR
+  ansible.builtin.command:
+    cmd: >-
+      k3s kubectl get ippools.crd.projectcalico.org default-ipv4-ippool
+      -o jsonpath={.spec.cidr}
+  register: calico_pool_cidr
+  changed_when: false
+  until: calico_pool_cidr.rc == 0
+  retries: 30
+  delay: 5
+
+- name: Assert that the Calico IP pool matches the cluster CIDR
+  ansible.builtin.assert:
+    that:
+      - (calico_pool_cidr.stdout | trim) == calico_ipv4pool_cidr
+    fail_msg: >-
+      Calico IP pool CIDR is '{{ calico_pool_cidr.stdout | trim }}' but
+      '{{ calico_ipv4pool_cidr }}' was expected. Run playbooks/reset.yml and
+      reinstall with matching cluster-cidr and calico_ipv4pool_cidr values.

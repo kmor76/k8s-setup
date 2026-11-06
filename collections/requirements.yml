@@ -1,0 +1,9 @@
+---
+# Pinned to versions compatible with ansible-core >= 2.15.
+collections:
+  - name: community.general
+    version: "10.7.0"
+  - name: ansible.posix
+    version: "2.1.0"
+  - name: ansible.utils
+    version: "5.1.2"

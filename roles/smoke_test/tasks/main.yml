@@ -1,0 +1,106 @@
+---
+- name: Check the Kubernetes API readiness endpoint
+  ansible.builtin.command:
+    cmd: k3s kubectl get --raw=/readyz
+  register: smoke_readyz
+  changed_when: false
+  until: smoke_readyz.rc == 0
+  retries: 30
+  delay: 5
+
+- name: Wait for all nodes to become Ready
+  ansible.builtin.command:
+    cmd: >-
+      k3s kubectl wait --for=condition=Ready nodes --all
+      --timeout={{ smoke_wait_timeout }}s
+  register: smoke_nodes_ready
+  changed_when: false
+  until: smoke_nodes_ready.rc == 0
+  retries: 10
+  delay: 10
+
+- name: Wait for core cluster workloads
+  ansible.builtin.command:
+    cmd: >-
+      k3s kubectl -n {{ item.namespace }} rollout status {{ item.kind }}/{{ item.name }}
+      --timeout={{ smoke_wait_timeout }}s
+  loop:
+    - { namespace: kube-system, kind: deploy, name: coredns }
+    - { namespace: kube-system, kind: deploy, name: local-path-provisioner }
+    - { namespace: kube-system, kind: ds, name: calico-node }
+    - { namespace: kube-system, kind: deploy, name: calico-kube-controllers }
+    - { namespace: ingress-nginx, kind: deploy, name: ingress-nginx-controller }
+  register: smoke_rollouts
+  changed_when: false
+  until: smoke_rollouts.rc == 0
+  retries: 20
+  delay: 10
+
+- name: Remove a leftover smoke test namespace
+  when: not (smoke_keep | bool)
+  ansible.builtin.command:
+    cmd: >-
+      k3s kubectl delete namespace {{ smoke_namespace }}
+      --ignore-not-found --wait=true --timeout=120s
+  changed_when: false
+
+- name: Render the smoke test manifests on the server
+  ansible.builtin.template:
+    src: smoke-test.yaml.j2
+    dest: "{{ smoke_manifest_remote }}"
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Apply the smoke test manifests
+  ansible.builtin.command:
+    cmd: "k3s kubectl apply -f {{ smoke_manifest_remote }}"
+  register: smoke_apply
+  until: smoke_apply.rc == 0
+  retries: 10
+  delay: 5
+  changed_when: "'created' in smoke_apply.stdout or 'configured' in smoke_apply.stdout"
+
+- name: Wait for the smoke test PVC to become Bound
+  ansible.builtin.command:
+    cmd: >-
+      k3s kubectl -n {{ smoke_namespace }} get pvc smoke-pvc
+      -o jsonpath={.status.phase}
+  register: smoke_pvc
+  changed_when: false
+  until: (smoke_pvc.stdout | trim) == 'Bound'
+  retries: 30
+  delay: 5
+
+- name: Wait for the smoke test Deployment
+  ansible.builtin.command:
+    cmd: >-
+      k3s kubectl -n {{ smoke_namespace }} rollout status deploy/smoke-app
+      --timeout={{ smoke_wait_timeout }}s
+  register: smoke_deploy
+  changed_when: false
+  until: smoke_deploy.rc == 0
+  retries: 20
+  delay: 10
+
+- name: Verify the smoke test application through ingress-nginx
+  ansible.builtin.uri:
+    url: "http://{{ smoke_node_ip }}:{{ ingress_http_nodeport | default(30080) }}/"
+    status_code: 200
+    return_content: true
+    use_proxy: false
+    timeout: 10
+  register: smoke_http
+  until: >-
+    (smoke_http.status | default(0)) == 200 and
+    (smoke_http.content | default('', true)) is search('smoke-ok')
+  retries: 30
+  delay: 5
+
+- name: Remove the smoke test namespace
+  when: not (smoke_keep | bool)
+  ansible.builtin.command:
+    cmd: >-
+      k3s kubectl delete namespace {{ smoke_namespace }}
+      --ignore-not-found --wait=false
+  changed_when: false

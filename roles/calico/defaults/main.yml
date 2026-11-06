@@ -1,0 +1,8 @@
+---
+calico_namespace: kube-system
+calico_ipv4pool_cidr: 10.42.0.0/16
+calico_ipv4pool_vxlan: Always
+calico_ipv4pool_ipip: Never
+calico_ip_autodetection_method: kubernetes-internal-ip
+calico_manifest_remote: /tmp/calico.yaml
+calico_wait_timeout: 300

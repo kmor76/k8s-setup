@@ -1,0 +1,87 @@
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ smoke_namespace }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: smoke-pvc
+  namespace: {{ smoke_namespace }}
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: {{ local_path_storage_class | default('local-path') }}
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: smoke-app
+  namespace: {{ smoke_namespace }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: smoke-app
+  template:
+    metadata:
+      labels:
+        app: smoke-app
+    spec:
+      initContainers:
+        - name: init
+          image: {{ smoke_init_image }}
+          command:
+            - sh
+            - -c
+            - echo smoke-ok > /data/index.html
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      containers:
+        - name: smoke-app
+          image: {{ smoke_image }}
+          ports:
+            - containerPort: 80
+          volumeMounts:
+            - name: data
+              mountPath: /usr/share/nginx/html
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: smoke-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: smoke-app
+  namespace: {{ smoke_namespace }}
+spec:
+  selector:
+    app: smoke-app
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: smoke-app
+  namespace: {{ smoke_namespace }}
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: smoke-app
+                port:
+                  number: 80

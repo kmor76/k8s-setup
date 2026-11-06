@@ -1,0 +1,37 @@
+---
+- name: Check that the local-path StorageClass exists
+  ansible.builtin.command:
+    cmd: >-
+      k3s kubectl get storageclass {{ local_path_storage_class }}
+      -o jsonpath={.metadata.name}
+  register: local_path_storage_class_check
+  changed_when: false
+  failed_when: false
+  until: local_path_storage_class_check.rc == 0
+  retries: 10
+  delay: 5
+
+- name: Fail when the local-path StorageClass is missing
+  ansible.builtin.assert:
+    that:
+      - local_path_storage_class_check.rc == 0
+    fail_msg: >-
+      StorageClass '{{ local_path_storage_class }}' was not found. local-path is
+      built into k3s; check that it was not disabled at install time.
+
+- name: Read the default StorageClass annotation
+  ansible.builtin.command:
+    cmd: >-
+      k3s kubectl get storageclass {{ local_path_storage_class }}
+      -o jsonpath={.metadata.annotations.storageclass\.kubernetes\.io/is-default-class}
+  register: local_path_default_annotation
+  changed_when: false
+  failed_when: false
+
+- name: Mark local-path as the default StorageClass
+  when: (local_path_default_annotation.stdout | trim) != 'true'
+  ansible.builtin.command:
+    cmd: >-
+      k3s kubectl annotate --overwrite storageclass {{ local_path_storage_class }}
+      storageclass.kubernetes.io/is-default-class=true
+  changed_when: true

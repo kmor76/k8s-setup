@@ -1,117 +1,224 @@
 # k8s-setup
 
-***
-##  С чего начать?
-Для того, чтобы облегчить знакомство с сервисом GitFlic и первые шаги в нём, мы подготовили несколько рекомендаций.  
-Уже опытный пользователь? Отредактируйте данный **README** файл по своему усмотрению.  
-Не знаете что добавить в него? Перейдите в раздел `"Что должен содержать README файл"`, в котором описаны ключевые компоненты хорошего README файла. 
+Развёртывание кластера [k3s](https://k3s.io/) на удалённых машинах по SSH с
+помощью Ansible.
 
-## Добавьте свои файлы
-Если вы решили начать разработку проекта с создания репозитория в нашем сервисе, тогда клонируйте себе данный репозиторий следующим образом:
+## Что разворачивается
 
+- **k3s** `v1.37.2+k3s1`: один control plane (`server`) и N workers (`agent`).
+- **Calico** `v3.33.0` вместо flannel, инкапсуляция VXLAN.
+- **ingress-nginx** `1.15.1`, доступ по IP через NodePort `30080`/`30443`.
+- **local-path** — встроенный в k3s StorageClass, назначается default.
+- Smoke-тесты: узлы, системные поды, PVC, приложение через Ingress.
+- Playbook полного удаления кластера.
+
+Topology, versions and all tunables live in `inventory/*.yml`; component
+versions are pinned (see `VENDOR.md`).
+
+## Требования
+
+**Control node** (машина, откуда запускается Ansible):
+
+- Python 3.10+ и `ansible-core >= 2.15` (Ansible 8+);
+- `netaddr` (`pip install netaddr`) — нужен для фильтра `ansible.utils.ipwrap`;
+- коллекции из `collections/requirements.yml`;
+- опционально `ansible-lint` и `yamllint` для `make lint`.
+
+**Managed nodes** (server и agents):
+
+- Ubuntu или Debian, доступ в интернет;
+- SSH-доступ по ключу;
+- пользователь с `sudo` (пароль вводится интерактивно);
+- swap выключен (роль `prereq` не включает swap автоматически);
+- открытые порты, если используется UFW/firewalld — роль `prereq` настраивает
+  их автоматически при `manage_firewall: true`.
+
+## Быстрый старт
+
+```bash
+# 1. Зависимости
+make deps                    # или: ansible-galaxy collection install -r collections/requirements.yml
+pip install netaddr
+
+# 2. Инвентарь
+cp inventory/sample.yml inventory/prod.yml
+$EDITOR inventory/prod.yml   # адреса, ansible_user, путь к ключу
+
+# 3. Развёртывание (пароль sudo будет запрошен)
+make deploy INVENTORY=inventory/prod.yml
+
+# 4. Проверки (можно запускать отдельно)
+make smoke INVENTORY=inventory/prod.yml
+```
+
+Прямой запуск без Makefile:
+
+```bash
+ansible-playbook playbooks/site.yml -i inventory/prod.yml --ask-become-pass
+```
+
+### Несколько сетевых интерфейсов
+
+Если у узла несколько интерфейсов (например, Ethernet + Wi-Fi), k3s по умолчанию
+может выбрать адрес default-route, а не тот, по которому к нему подключается
+Ansible. В инвентаре это уже учтено:
+
+```yaml
+    server_config_yaml: |
+      node-ip: "{{ ansible_host }}"
+    agent_config_yaml: |
+      node-ip: "{{ ansible_host }}"
+```
+
+`ansible_host` должен быть адресом, доступным с остальных узлов кластера.
+
+### Поэтапная установка
+
+Можно сначала поднять только control plane, а worker-узлы добавить позже:
+
+```bash
+ansible-playbook playbooks/site.yml -i inventory/prod.yml --ask-become-pass \
+  --limit cp1
+```
+
+Повторный запуск `site.yml` без `--limit` доустановит worker-узлы; роли
+идемпотентны.
+
+## Что происходит при `site.yml`
+
+1. `prereq` — пакеты, sysctl, проверка swap, порты firewall.
+2. `k3s_server` — установка k3s с `flannel-backend=none`,
+   `disable-network-policy` и отключённым Traefik.
+3. `k3s_agent` — установка и join worker-узлов.
+4. `calico` — применение манифеста, ожидание `calico-node` и
+   `calico-kube-controllers`, проверка CIDR пула.
+5. `ingress_nginx` — применение манифеста, ожидание контроллера и admission
+   jobs, проверка NodePort.
+6. `local_path` — проверка StorageClass и назначение его default.
+7. `smoke_test` — тестовый PVC, Deployment, Service, Ingress и HTTP-запрос.
+
+## Доступ к кластеру
+
+Kubeconfig по умолчанию остаётся на server:
+
+```bash
+# неинтерактивный SSH не читает ~/.bashrc, поэтому KUBECONFIG задаём явно
+ssh deploy@10.0.0.10 'KUBECONFIG=~/.kube/config kubectl get nodes'
+# либо интерактивная сессия с загруженным ~/.bashrc
+ssh -t deploy@10.0.0.10 kubectl get nodes
+```
+
+Чтобы получить kubeconfig на control node, задайте в инвентаре
+`fetch_kubeconfig: true` (нужен локальный `kubectl`) и перезапустите
+`site.yml` с тегом `kubeconfig`.
+
+Доступ к приложениям:
 
 ```
-git clone https://gitflic.ru/project/kmor76/k8s-setup.git
-cd k8s-setup
-**добавьте первые файлы вашего проекта**
-git add .
-git commit -m "Первый коммит"
-git push -u origin master
+http://<любой-node-ip>:30080
+https://<любой-node-ip>:30443   # self-signed сертификат
 ```
 
-Уже что-то делали в проекте? В таком случае инициализируйте гит-репозиторий в корне проекта и добавьте текущий репозиторий как удалённый репозиторий:
+## Добавление worker-узла
+
+1. Добавьте хост в группу `agent` в инвентаре.
+2. Запустите `site.yml` повторно — роли идемпотентны, новый узел получит токен
+   с первого server автоматически.
+
+Если токен задавался вручную, передайте его так:
+
+```bash
+ansible-playbook playbooks/site.yml -i inventory/prod.yml --ask-become-pass \
+  -e token="$(ssh deploy@10.0.0.10 'sudo cat /var/lib/rancher/k3s/server/token')"
+```
+
+## Удаление кластера
+
+```bash
+make reset INVENTORY=inventory/prod.yml
+```
+
+По умолчанию данные local-path сохраняются. Чтобы удалить и их:
+
+```bash
+ansible-playbook playbooks/reset.yml -i inventory/prod.yml \
+  --ask-become-pass -e reset_storage=true
+```
+
+## Структура репозитория
 
 ```
-cd existing_folder
-git init
-git remote add origin https://gitflic.ru/project/kmor76/k8s-setup.git
-git clone
-**добавьте новые файлы**
-git add .
-git commit -m "Новый коммит"
-git push -u origin master
+ansible.cfg                 настройки Ansible (become_ask_pass, пути)
+inventory/sample.yml        пример инвентаря
+playbooks/site.yml          основной сценарий
+playbooks/smoke.yml         только проверки
+playbooks/reset.yml         удаление кластера
+roles/prereq                подготовка ОС и firewall (vendor)
+roles/k3s_server            установка server (vendor)
+roles/k3s_agent             установка agent (vendor)
+roles/calico                установка Calico
+roles/ingress_nginx         установка ingress-nginx
+roles/local_path            проверка local-path
+roles/smoke_test            smoke-тесты
+files/manifests             vendor-манифесты Calico и ingress-nginx
+VENDOR.md                   версии и источники upstream
 ```
-***
 
+## Версии и обновление
 
-# Что должен содержать README файл
+Версии зафиксированы:
 
+- k3s — `k3s_version` в инвентаре;
+- Calico — `files/manifests/calico/calico.yaml.j2` (см. `VENDOR.md`);
+- ingress-nginx — `files/manifests/ingress-nginx/deploy.yaml.j2`.
 
-Прежде всего, стоит понимать, что `README.md` — это краткая документация. Это первое, что видит человек, который открывает репозиторий. Поэтому здесь важно дать достаточно информации о проекте и рассказать, что он из себя представляет.
-Ключевая информация, которую должен содержать README файл:
+> **Совместимость ingress-nginx.** Контроллер `1.15.1` официально
+> тестировался с Kubernetes `1.31`–`1.35`; на k3s `1.37` он работает, но
+> находится вне официальной матрицы поддержки. Проект ingress-nginx переведён
+> в режим поддержки до марта 2026 года. Для долгосрочной эксплуатации
+> рассмотрите Traefik или реализацию Gateway API.
 
-## Название и описание
-Название проекта должно быть простым и понятным (чаще всего это одно слово).
-Описание должно описывать основные функции проекта, включая его особенности и назначение. 
-Если у вашего проекта есть альтернативные проекты, то в описании можно перечислить ключевые отличия, которые выделяют ваш проект на фоне всех остальных.
+При обновлении Calico или ingress-nginx замените соответствующий манифест,
+обновите `VENDOR.md` и прогоните `site.yml` + `smoke.yml` на тестовом стенде.
+Обновление k3s выполняется изменением `k3s_version` и повторным запуском
+`site.yml`.
 
-## Установка и настройка
-Также в `README` файле рекомендуется перечислить необходимые инструкции для установки, 
-будь то использование пакетных менеджеров (например, `Homebrew` на MacOS или `apt` на Linux), 
-зависимости, которые могут понадобиться в ходе использования, а также шаги по их настройке.
+## Troubleshooting
 
-## Совместная разработка
-Можно добавить информацию о том, как принять участие в разработке вашего проекта, как стать непосредственным участником, правила оформления pull-requests и т.д.
+- **`kubectl` не видит кластер на server.** Убедитесь, что команда запускается
+  от пользователя из `ansible_user` (роль создаёт `~/.kube/config`), либо
+  используйте `sudo k3s kubectl`.
+- **Calico IP pool не совпадает с CIDR.** После первого создания пула CIDR
+  менять нельзя. Проверьте, что `cluster-cidr` и `calico_ipv4pool_cidr`
+  совпадают, и при необходимости переустановите кластер через `reset.yml`.
+- **Узлы `NotReady`.** Проверьте `kubectl -n kube-system get pods -l k8s-app=calico-node`
+  и логи `calico-node`; чаще всего это firewall (UDP `4789`) или неверный
+  `calico_ip_autodetection_method`.
+- **Ingress не отвечает.** Проверьте `kubectl -n ingress-nginx get svc` (должны
+  быть NodePort `30080`/`30443`) и что на узле открыты эти порты.
+- **Узел без интернета.** k3s и образы Calico скачиваются при установке. Если
+  worker подключён только к локальной сети, включите NAT на узле с интернетом
+  (например, `iptables -t nat -A POSTROUTING -s 10.0.0.0/24 -o <uplink> -j MASQUERADE`
+  и маршрут по умолчанию на worker через этот узел) либо используйте airgap:
+  заранее скачайте `k3s`, `k3s-install.sh` и `k3s-airgap-images-<arch>.tar.zst`,
+  а также импортируйте образы Calico через `k3s ctr images import`.
+- **PVC не привязывается.** local-path создаёт PV только на узле, где
+  запланирован под; проверьте events PVC и наличие места.
+- **Повторный запуск показывает `changed`.** Установочные задачи vendor-роли
+  k3s всегда помечаются изменёнными; это ожидаемо и не означает дрейф
+  конфигурации.
 
-## Контакты
-Ссылки на внешние ресурсы, такие как документация, блог, страница проекта в социальных сетях, сообщество проекта и т.д.
+## Безопасность
 
-## Статус проекта
-В данном разделе рекомендуется указывать, на какой стадии находится проект, активно разрабатывается или находится в стадии застоя.
-Если же проект готов и во всю используется, можно указывать актуальную версию, а также последние изменения, которые были сделаны с момента предыдущего релиза.
+- Пароль sudo не хранится в репозитории — Ansible спрашивает его при запуске
+  (`become_ask_pass = True`).
+- `host_key_checking = False` удобно для одноразовых ВМ, но в постоянной
+  инфраструктуре рекомендуется добавить ключи узлов в `known_hosts` и включить
+  проверку.
+- Реальные инвентари исключены из git (`.gitignore`), в репозитории остаётся
+  только `inventory/sample.yml`.
+- Манифесты и версии зафиксированы; см. `VENDOR.md`.
 
-***
+## Лицензия
 
-# Полезные ссылки
-
-***
-
-## Работа с проектом
-
-- [ ] [Как создать проект](https://docs.gitflic.ru/project/project_create)
-- [ ] [Как импортировать проект](https://docs.gitflic.ru/project/import_base)
-- [ ] [Запросы на слияние](https://docs.gitflic.ru/project/merge_request)
-- [ ] [Зеркалирование проекта](https://docs.gitflic.ru/project/mirror)
-- [ ] [Импортировать проект с GitLab](https://docs.gitflic.ru/project/import)
-
-## Команды
-- [ ] [Создание команды](https://docs.gitflic.ru/team/create)
-- [ ] [Обзор команды](https://docs.gitflic.ru/team/view)
-- [ ] [Настройка команды](https://docs.gitflic.ru/team/settings)
-
-## Реестр пакетов
-- [ ] [Реестр пакетов](https://docs.gitflic.ru/registry/package)
-- [ ] [PyPi](https://docs.gitflic.ru/registry/pypi_registry)
-- [ ] [Generic](https://docs.gitflic.ru/registry/generic_registry)
-- [ ] [Maven](https://docs.gitflic.ru/registry/maven_registry)
-- [ ] [Docker](https://docs.gitflic.ru/registry/docker)
-
-## Компании
-- [ ] [Создание компании](https://docs.gitflic.ru/company/create)
-- [ ] [Обзор компании](https://docs.gitflic.ru/company/view)
-- [ ] [Тарифы и оплата](https://docs.gitflic.ru/company/price)
-- [ ] [Запуск агента компании](https://docs.gitflic.ru/company/saas_runner_setup)
-
-## CI/CD
-- [ ] [Что такое GitFlic CI/CD](https://docs.gitflic.ru/cicd/introduction)
-- [ ] [Задача (Job)](https://docs.gitflic.ru/cicd/job)
-- [ ] [Конвейер (pipeline)](https://docs.gitflic.ru/cicd/pipeline)
-- [ ] [Агенты](https://docs.gitflic.ru/cicd/agent)
-- [ ] [Справочник для .yaml файла](https://docs.gitflic.ru/cicd/gitflic-ci-yaml)
-
-## API
-- [ ] [Введение в GitFlic API](https://docs.gitflic.ru/api/intro)
-- [ ] [Методы для администратора](https://docs.gitflic.ru/api/admin)
-- [ ] [Получение access токена](https://docs.gitflic.ru/api/access-token)
-
-
-## Панель администратора
-- [ ] [Панель администратора](https://docs.gitflic.ru/admin_panel/intro)
-- [ ] [Панель управления](https://docs.gitflic.ru/admin_panel/dashboard)
-- [ ] [Настройка LDAP](https://docs.gitflic.ru/admin_panel/ldap)
-- [ ] [Ключевые настройки](https://docs.gitflic.ru/admin_panel/settings)
-
-## Общая информация
-- [ ] [Глоссарий](https://docs.gitflic.ru/common/gloss)
-- [ ] [Права доступа ролей](https://docs.gitflic.ru/common/manage_roles)
-- [ ] [Вебхуки](https://docs.gitflic.ru/common/webhook)
+Код основан на `k3s-io/k3s-ansible` (Apache-2.0). См. `LICENSE` и `VENDOR.md`.

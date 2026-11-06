@@ -1,0 +1,7 @@
+---
+ingress_nginx_namespace: ingress-nginx
+ingress_nginx_version: 1.15.1
+ingress_http_nodeport: 30080
+ingress_https_nodeport: 30443
+ingress_nginx_manifest_remote: /tmp/ingress-nginx.yaml
+ingress_nginx_wait_timeout: 300

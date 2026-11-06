@@ -1,0 +1,50 @@
+---
+- name: Cluster prerequisites
+  hosts: k3s_cluster
+  gather_facts: true
+  become: true
+  roles:
+    - prereq
+
+- name: Install the k3s server
+  hosts: server
+  gather_facts: false
+  become: true
+  serial: "{{ k3s_server_serial | default('100%') }}"
+  roles:
+    - k3s_server
+
+- name: Install k3s agents
+  hosts: agent
+  gather_facts: false
+  become: true
+  roles:
+    - k3s_agent
+
+- name: Install Calico CNI
+  hosts: "{{ groups['server'][0] }}"
+  gather_facts: false
+  become: true
+  roles:
+    - calico
+
+- name: Install ingress-nginx
+  hosts: "{{ groups['server'][0] }}"
+  gather_facts: false
+  become: true
+  roles:
+    - ingress_nginx
+
+- name: Verify local-path storage
+  hosts: "{{ groups['server'][0] }}"
+  gather_facts: false
+  become: true
+  roles:
+    - local_path
+
+- name: Run cluster smoke tests
+  hosts: "{{ groups['server'][0] }}"
+  gather_facts: true
+  become: true
+  roles:
+    - smoke_test

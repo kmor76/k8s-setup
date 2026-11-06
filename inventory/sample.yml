@@ -1,0 +1,74 @@
+---
+# Inventory sample: 1 control plane (server) + N workers (agent).
+# Replace addresses, user and key path with your own values.
+k3s_cluster:
+  children:
+    server:
+      hosts:
+        cp1:
+          ansible_host: 10.0.0.10
+    agent:
+      hosts:
+        w1:
+          ansible_host: 10.0.0.11
+        w2:
+          ansible_host: 10.0.0.12
+
+  vars:
+    # SSH access. The user needs sudo; the sudo password is asked interactively
+    # (ansible.cfg sets become_ask_pass = True), never stored in this file.
+    ansible_user: deploy
+    ansible_port: 22
+    ansible_ssh_private_key_file: ~/.ssh/id_ed25519
+    ansible_become: true
+    ansible_become_method: sudo
+
+    # k3s
+    k3s_version: v1.37.2+k3s1
+    api_endpoint: "{{ hostvars[groups['server'][0]]['ansible_host'] }}"
+    api_port: 6443
+    # The config file can contain the cluster token; keep it root-only.
+    k3s_server_config_mode: "0600"
+    # Omit token to let the first server generate one automatically. When adding
+    # nodes later, retrieve it from the server and pass it with -e token=...
+    # token: ""
+
+    # k3s server configuration. Calico requires flannel to be disabled and the
+    # built-in network policy controller to be turned off. Traefik is replaced
+    # by ingress-nginx.
+    server_config_yaml: |
+      cluster-cidr: 10.42.0.0/16
+      service-cidr: 10.43.0.0/16
+      flannel-backend: none
+      disable-network-policy: true
+      disable:
+        - traefik
+      # Pin the node address on multi-homed hosts, otherwise k3s may pick the
+      # default-route interface instead of the address Ansible connects to.
+      node-ip: "{{ ansible_host }}"
+
+    # The same pinning is required on every agent.
+    agent_config_yaml: |
+      node-ip: "{{ ansible_host }}"
+
+    # CNI. Only Calico is implemented at the moment.
+    cni: calico
+    calico_ipv4pool_cidr: 10.42.0.0/16
+    calico_ipv4pool_vxlan: Always
+    calico_ipv4pool_ipip: Never
+    calico_ip_autodetection_method: kubernetes-internal-ip
+
+    # ingress-nginx
+    ingress_http_nodeport: 30080
+    ingress_https_nodeport: 30443
+
+    # Keep the admin kubeconfig on the server only. Set to true to fetch and
+    # merge it into ~/.kube/config on the Ansible control node.
+    fetch_kubeconfig: false
+    user_kubectl: true
+
+    # Configure UFW/firewalld on the nodes when they are active.
+    manage_firewall: true
+
+    # For future HA clusters: restart servers one by one.
+    # k3s_server_serial: 1

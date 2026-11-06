@@ -1,0 +1,7 @@
+---
+- name: Run cluster smoke tests
+  hosts: "{{ groups['server'][0] }}"
+  gather_facts: true
+  become: true
+  roles:
+    - smoke_test

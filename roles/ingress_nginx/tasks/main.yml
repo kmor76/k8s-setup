@@ -1,0 +1,82 @@
+---
+- name: Render the ingress-nginx manifest on the server
+  ansible.builtin.template:
+    src: "{{ role_path }}/../../files/manifests/ingress-nginx/deploy.yaml.j2"
+    dest: "{{ ingress_nginx_manifest_remote }}"
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Apply the ingress-nginx manifest
+  ansible.builtin.command:
+    cmd: "k3s kubectl apply -f {{ ingress_nginx_manifest_remote }}"
+  register: ingress_nginx_apply
+  until: ingress_nginx_apply.rc == 0
+  retries: 10
+  delay: 6
+  changed_when: >-
+    'created' in ingress_nginx_apply.stdout or
+    'configured' in ingress_nginx_apply.stdout or
+    'serverside-applied' in ingress_nginx_apply.stdout
+
+- name: Wait for the ingress-nginx controller Deployment
+  ansible.builtin.command:
+    cmd: >-
+      k3s kubectl -n {{ ingress_nginx_namespace }} rollout status
+      deploy/ingress-nginx-controller --timeout={{ ingress_nginx_wait_timeout }}s
+  register: ingress_nginx_controller_status
+  changed_when: false
+  until: ingress_nginx_controller_status.rc == 0
+  retries: "{{ (ingress_nginx_wait_timeout / 10) | int }}"
+  delay: 10
+
+- name: Wait for the admission webhook certificate secret
+  ansible.builtin.command:
+    cmd: >-
+      k3s kubectl -n {{ ingress_nginx_namespace }} get secret ingress-nginx-admission
+      -o jsonpath={.metadata.name}
+  register: ingress_nginx_admission_secret
+  changed_when: false
+  until: (ingress_nginx_admission_secret.stdout | trim) == 'ingress-nginx-admission'
+  retries: 30
+  delay: 5
+
+- name: Wait for the admission webhook endpoints
+  ansible.builtin.command:
+    cmd: >-
+      k3s kubectl -n {{ ingress_nginx_namespace }} get endpoints
+      ingress-nginx-controller-admission
+      -o jsonpath={.subsets[0].addresses[0].ip}
+  register: ingress_nginx_admission_endpoint
+  changed_when: false
+  until: (ingress_nginx_admission_endpoint.stdout | trim) | length > 0
+  retries: 30
+  delay: 5
+
+- name: Read the ingress-nginx Service
+  ansible.builtin.command:
+    cmd: >-
+      k3s kubectl -n {{ ingress_nginx_namespace }} get svc ingress-nginx-controller
+      -o json
+  register: ingress_nginx_service
+  changed_when: false
+
+- name: Compute the ingress-nginx NodePorts
+  ansible.builtin.set_fact:
+    ingress_nginx_http_port: >-
+      {{ ((ingress_nginx_service.stdout | from_json).spec.ports
+          | selectattr('name', 'equalto', 'http')
+          | map(attribute='nodePort') | list | first) | default('', true) }}
+    ingress_nginx_https_port: >-
+      {{ ((ingress_nginx_service.stdout | from_json).spec.ports
+          | selectattr('name', 'equalto', 'https')
+          | map(attribute='nodePort') | list | first) | default('', true) }}
+
+- name: Assert that the ingress-nginx NodePorts are the expected ones
+  ansible.builtin.assert:
+    that:
+      - (ingress_nginx_http_port | string) == (ingress_http_nodeport | string)
+      - (ingress_nginx_https_port | string) == (ingress_https_nodeport | string)
+    fail_msg: >-
+      ingress-nginx NodePorts are {{ ingress_nginx_http_port }}/{{ ingress_nginx_https_port }}
+      but {{ ingress_http_nodeport }}/{{ ingress_https_nodeport }} were expected.

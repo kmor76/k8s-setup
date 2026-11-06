@@ -1,0 +1,12 @@
+# Ansible output, caches and local overrides
+*.retry
+__pycache__/
+.ansible/
+.venv/
+artifacts/
+collections/ansible_collections/
+
+# Real inventories must not be committed
+inventory/*.yml
+inventory/*.yaml
+!inventory/sample.yml
