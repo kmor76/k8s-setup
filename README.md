@@ -18,8 +18,8 @@ versions are pinned (see `VENDOR.md`).
 ## Инфраструктура в Yandex Cloud (Terraform)
 
 В `terraform/` есть конфигурация, которая создаёт 3 ВМ в Yandex Cloud
-(1 control plane + 2 worker), VPC, подсеть, security group и статические
-публичные IP. После `terraform apply` автоматически генерируется
+(1 control plane + 2 worker), VPC, подсеть, security group и публичные IP.
+После `terraform apply` автоматически генерируется
 `inventory/generated.yml`.
 
 ```bash

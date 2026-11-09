@@ -10,8 +10,9 @@ repository root:
 - static public IP addresses;
 - a generated Ansible inventory at `../inventory/generated.yml`.
 
-The VMs use Ubuntu 24.04 LTS, `standard-v3`, 2 vCPU, 4 GB RAM and a 50 GB SSD
-by default. All values are configurable.
+The VMs use Ubuntu 24.04 LTS, `standard-v3`, 2 vCPU, 4 GB RAM and a 50 GB HDD
+by default. All values are configurable. Dynamic public IPs are used by
+default because static addresses consume a separate folder quota.
 
 ## Requirements
 
@@ -98,10 +99,10 @@ make deploy INVENTORY=inventory/generated.yml BECOME_ARGS=
 | `vm_memory` | `4` | RAM per VM, GB |
 | `vm_core_fraction` | `100` | Guaranteed vCPU share, percent |
 | `disk_size_gb` | `50` | Boot disk size, GB |
-| `disk_type` | `network-ssd` | Boot disk type |
+| `disk_type` | `network-hdd` | Boot disk type |
 | `server_preemptible` | `true` | Preemptible control plane |
 | `agent_preemptible` | `true` | Preemptible agents |
-| `use_static_public_ips` | `true` | Reserve static public IPs |
+| `use_static_public_ips` | `false` | Reserve static public IPs |
 | `allowed_ssh_cidrs` | `["0.0.0.0/0"]` | CIDRs allowed to use SSH |
 | `allowed_api_cidrs` | `["0.0.0.0/0"]` | CIDRs allowed to use the k3s API |
 | `allowed_nodeport_cidrs` | `["0.0.0.0/0"]` | CIDRs allowed to use NodePorts |
@@ -161,9 +162,11 @@ agent_preemptible  = true
 - By default SSH, the k3s API and NodePorts are open to `0.0.0.0/0`. Restrict
   `allowed_ssh_cidrs`, `allowed_api_cidrs` and `allowed_nodeport_cidrs` for a
   production setup.
-- Static public IPs are reserved while the VMs exist. Set
-  `use_static_public_ips = false` if you prefer dynamic addresses and accept
-  that the inventory must be regenerated after an address change.
+- Static public IPs are reserved while the VMs exist and consume the
+  `vpc.externalStaticAddresses.count` quota. Set
+  `use_static_public_ips = true` if your folder has enough quota and you want
+  addresses that survive VM recreation; otherwise the generated inventory is
+  refreshed by `terraform apply`.
 - Terraform state is stored locally in `terraform.tfstate` and is ignored by
   git. For team use or CI, configure a remote backend (for example, Yandex
   Object Storage) before the first `apply`.

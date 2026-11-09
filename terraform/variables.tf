@@ -108,7 +108,7 @@ variable "disk_size_gb" {
 variable "disk_type" {
   description = "Boot disk type: network-ssd or network-hdd."
   type        = string
-  default     = "network-ssd"
+  default     = "network-hdd"
 
   validation {
     condition     = contains(["network-ssd", "network-hdd"], var.disk_type)
@@ -131,7 +131,7 @@ variable "agent_preemptible" {
 variable "use_static_public_ips" {
   description = "Reserve static public IP addresses so the generated inventory stays valid."
   type        = bool
-  default     = true
+  default     = false
 }
 
 variable "allowed_ssh_cidrs" {
