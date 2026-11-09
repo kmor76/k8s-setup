@@ -20,6 +20,10 @@ by default. All values are configurable.
 - an existing SSH key pair;
 - access to the Yandex Cloud folder where the resources will be created.
 
+`.terraform.lock.hcl` is committed to pin provider versions. It currently
+contains package hashes for `linux_amd64`; on another platform run
+`terraform providers lock` once to add the missing hashes.
+
 ## Authentication
 
 The provider reads credentials from environment variables:
