@@ -71,8 +71,8 @@ make smoke INVENTORY=inventory/generated.yml
 > If the VMs were just created, wait 30-60 seconds before the first Ansible
 > run so that SSH and cloud-init have finished starting.
 
-The user created through the `ssh-keys` metadata gets passwordless sudo. If you
-do not want to be prompted by `--ask-become-pass`, run:
+The user is created by `user-data` cloud-config and gets passwordless sudo. If
+you do not want to be prompted by `--ask-become-pass`, run:
 
 ```bash
 make deploy INVENTORY=inventory/generated.yml BECOME_ARGS=

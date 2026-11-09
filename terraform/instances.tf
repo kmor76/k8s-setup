@@ -32,8 +32,20 @@ resource "yandex_compute_instance" "node" {
     security_group_ids = [yandex_vpc_security_group.k3s.id]
   }
 
+  # Yandex public Ubuntu images ignore the username in the ssh-keys metadata
+  # and apply the key to the default "ubuntu" user. Use user-data cloud-config
+  # to create the configured sudo user with the authorized key instead.
   metadata = {
-    ssh-keys = "${var.ssh_user}:${file(pathexpand(var.ssh_public_key_path))}"
+    user-data = <<-EOT
+      #cloud-config
+      users:
+        - name: ${var.ssh_user}
+          groups: [sudo]
+          shell: /bin/bash
+          sudo: ALL=(ALL) NOPASSWD:ALL
+          ssh_authorized_keys:
+            - "${trimspace(file(pathexpand(var.ssh_public_key_path)))}"
+    EOT
   }
 
   scheduling_policy {
