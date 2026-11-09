@@ -15,6 +15,35 @@
 Topology, versions and all tunables live in `inventory/*.yml`; component
 versions are pinned (see `VENDOR.md`).
 
+## Инфраструктура в Yandex Cloud (Terraform)
+
+В `terraform/` есть конфигурация, которая создаёт 3 ВМ в Yandex Cloud
+(1 control plane + 2 worker), VPC, подсеть, security group и статические
+публичные IP. После `terraform apply` автоматически генерируется
+`inventory/generated.yml`.
+
+```bash
+export YC_TOKEN="$(yc iam create-token)"
+export YC_CLOUD_ID="$(yc config get cloud-id)"
+export YC_FOLDER_ID="$(yc config get folder-id)"
+
+cp terraform/terraform.tfvars.example terraform/terraform.tfvars
+$EDITOR terraform/terraform.tfvars
+
+make tf-init
+make tf-plan
+make tf-apply
+
+make deploy INVENTORY=inventory/generated.yml
+make smoke INVENTORY=inventory/generated.yml
+```
+
+Или одной командой: `make up` (apply + deploy). Подробности и описание
+переменных — в `terraform/README.md`.
+
+Если инфраструктура уже существует, используйте свой инвентарь, как описано
+ниже.
+
 ## Требования
 
 **Control node** (машина, откуда запускается Ansible):
@@ -22,7 +51,9 @@ versions are pinned (see `VENDOR.md`).
 - Python 3.10+ и `ansible-core >= 2.15` (Ansible 8+);
 - `netaddr` (`pip install netaddr`) — нужен для фильтра `ansible.utils.ipwrap`;
 - коллекции из `collections/requirements.yml`;
-- опционально `ansible-lint` и `yamllint` для `make lint`.
+- опционально `ansible-lint` и `yamllint` для `make lint`;
+- опционально Terraform >= 1.6 и Yandex Cloud CLI (`yc`) для создания ВМ
+  в Yandex Cloud.
 
 **Managed nodes** (server и agents):
 
@@ -56,6 +87,9 @@ make smoke INVENTORY=inventory/prod.yml
 ```bash
 ansible-playbook playbooks/site.yml -i inventory/prod.yml --ask-become-pass
 ```
+
+Если ВМ созданы через Terraform, шаг с ручным инвентарём не нужен:
+используйте сгенерированный `inventory/generated.yml`.
 
 ### Несколько сетевых интерфейсов
 
@@ -150,6 +184,9 @@ ansible-playbook playbooks/reset.yml -i inventory/prod.yml \
 ```
 ansible.cfg                 настройки Ansible (become_ask_pass, пути)
 inventory/sample.yml        пример инвентаря
+inventory/generated.yml     инвентарь, сгенерированный Terraform (не коммитится)
+terraform/                  создание ВМ, сети и inventory в Yandex Cloud
+terraform/README.md         инструкция по Terraform
 playbooks/site.yml          основной сценарий
 playbooks/smoke.yml         только проверки
 playbooks/reset.yml         удаление кластера
@@ -216,7 +253,12 @@ VENDOR.md                   версии и источники upstream
   инфраструктуре рекомендуется добавить ключи узлов в `known_hosts` и включить
   проверку.
 - Реальные инвентари исключены из git (`.gitignore`), в репозитории остаётся
-  только `inventory/sample.yml`.
+  только `inventory/sample.yml`; `inventory/generated.yml` тоже не коммитится.
+- Terraform state (`terraform/terraform.tfstate`) и `terraform.tfvars`
+  исключены из git.
+- По умолчанию Terraform открывает SSH, k3s API и NodePort на `0.0.0.0/0`.
+  Ограничьте `allowed_ssh_cidrs`, `allowed_api_cidrs` и
+  `allowed_nodeport_cidrs` в `terraform.tfvars`.
 - Манифесты и версии зафиксированы; см. `VENDOR.md`.
 
 ## Лицензия
