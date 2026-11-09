@@ -10,3 +10,12 @@ collections/ansible_collections/
 inventory/*.yml
 inventory/*.yaml
 !inventory/sample.yml
+
+# Terraform local state and overrides
+terraform/.terraform/
+terraform/*.tfstate
+terraform/*.tfstate.*
+terraform/terraform.tfvars
+terraform/*.auto.tfvars
+terraform/crash.log
+terraform/crash.*.log
