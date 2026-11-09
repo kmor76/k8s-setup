@@ -46,4 +46,10 @@ resource "yandex_compute_instance" "node" {
     cluster = var.cluster_name
     role    = each.value.role
   }
+
+  # The image family resolves to the latest image. Do not recreate running
+  # nodes just because a newer image was published.
+  lifecycle {
+    ignore_changes = [boot_disk[0].initialize_params[0].image_id]
+  }
 }
