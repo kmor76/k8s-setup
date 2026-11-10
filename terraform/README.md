@@ -16,8 +16,8 @@ default because static addresses consume a separate folder quota.
 
 ## Requirements
 
-- Terraform >= 1.6, **or** Docker (run Terraform via `../scripts/tf-docker.sh`,
-  see below);
+- Terraform >= 1.6, **or** Docker (run Terraform in the
+  `hashicorp/terraform` image, see below);
 - Yandex Cloud CLI (`yc`) for obtaining credentials, optional but convenient;
 - an existing SSH key pair;
 - access to the Yandex Cloud folder where the resources will be created.
@@ -26,35 +26,64 @@ default because static addresses consume a separate folder quota.
 contains package hashes for `linux_amd64`; on another platform run
 `terraform providers lock` once to add the missing hashes.
 
-## Running Terraform in Docker
+## Running Terraform in Docker (no Terraform install)
 
-If `terraform` is not installed on the host, use the wrapper script from the
-repository root. It runs the pinned `hashicorp/terraform:1.9.8` image and mounts
-the repository, the SSH keys, `~/.terraformrc` and a persistent provider cache
-(`~/.cache/terraform`); `YC_*` environment variables are passed through:
-
-```bash
-cd ..   # repository root
-
-scripts/tf-docker.sh -chdir=terraform init
-scripts/tf-docker.sh -chdir=terraform plan
-scripts/tf-docker.sh -chdir=terraform apply
-scripts/tf-docker.sh -chdir=terraform destroy
-```
-
-The same via Makefile:
+If `terraform` is not installed on the host, run it inside the
+`hashicorp/terraform:1.9.8` image instead. Run the following command from the
+repository root. It mounts the repository at `/workspace` (the working
+directory), the SSH keys and `~/.terraformrc` at `/root`, shares the host
+provider cache, and forwards the `YC_*` environment variables:
 
 ```bash
-make tf-plan TF_DOCKER=1
-make tf-apply TF_DOCKER=1
-make up TF_DOCKER=1
+docker run --rm -i \
+  -v "$(pwd)":/workspace \
+  -v "$HOME/.ssh":/root/.ssh:ro \
+  -v "$HOME/.terraformrc":/root/.terraformrc:ro \
+  -v "$HOME/.cache/terraform":/root/.cache/terraform \
+  -e YC_TOKEN -e YC_CLOUD_ID -e YC_FOLDER_ID -e YC_ZONE \
+  -w /workspace \
+  hashicorp/terraform:1.9.8 \
+  -chdir=terraform plan
 ```
 
-Use `TF_IMAGE` to override the image:
+To avoid repeating the long `docker run`, define a shell function and use it
+like plain `terraform`:
 
 ```bash
-TF_IMAGE=hashicorp/terraform:1.11.1 scripts/tf-docker.sh -chdir=terraform plan
+tf() {
+  docker run --rm -i \
+    -v "$PWD":/workspace \
+    -v "$HOME/.ssh":/root/.ssh:ro \
+    -v "$HOME/.terraformrc":/root/.terraformrc:ro \
+    -v "$HOME/.cache/terraform":/root/.cache/terraform \
+    -e YC_TOKEN -e YC_CLOUD_ID -e YC_FOLDER_ID -e YC_ZONE \
+    -w /workspace \
+    hashicorp/terraform:1.9.8 "$@"
+}
+
+tf -chdir=terraform init
+tf -chdir=terraform plan
+tf -chdir=terraform apply
+tf -chdir=terraform destroy
 ```
+
+Notes:
+
+- `--rm -i` removes the container on exit; `-i` keeps stdin open so the `apply`
+  confirmation prompt works.
+- The provider cache lives on the host at `~/.cache/terraform`, so `init` does
+  not re-download providers. Replace the image with e.g.
+  `hashicorp/terraform:1.11.1` if needed.
+- Only the repository is mounted into the container, so save plan files inside
+  the mounted directory (e.g. `-out=terraform/plan.tfplan`), not under `/tmp`.
+- The same invocation is available as `../scripts/tf-docker.sh` or through the
+  Makefile with `TF_DOCKER=1`:
+
+  ```bash
+  make tf-plan TF_DOCKER=1
+  make tf-apply TF_DOCKER=1
+  make up TF_DOCKER=1
+  ```
 
 ## Authentication
 

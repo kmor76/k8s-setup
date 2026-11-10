@@ -41,36 +41,62 @@ make smoke INVENTORY=inventory/generated.yml
 Или одной командой: `make up` (apply + deploy). Подробности и описание
 переменных — в `terraform/README.md`.
 
-### Запуск Terraform в Docker
+### Запуск Terraform в Docker (без установки Terraform)
 
-Если Terraform не установлен на машине, его можно запускать внутри образа
-`hashicorp/terraform` — ничего ставить не нужно, достаточно Docker. Для этого в
-репозитории есть обёртка `scripts/tf-docker.sh`, которая монтирует репозиторий,
-SSH-ключи и `~/.terraformrc` в контейнер и пробрасывает переменные `YC_*`:
-
-```bash
-# из корня репозитория
-scripts/tf-docker.sh -chdir=terraform init
-scripts/tf-docker.sh -chdir=terraform plan
-scripts/tf-docker.sh -chdir=terraform apply
-scripts/tf-docker.sh -chdir=terraform destroy
-```
-
-Через Makefile тот же самый запуск включается флагом `TF_DOCKER=1`:
+Если Terraform не установлен на машине, достаточно Docker — конфигурация
+выполняется внутри образа `hashicorp/terraform:1.9.8`. Следующая команда
+запускается из корня репозитория: она монтирует репозиторий в `/workspace`
+(рабочая директория), SSH-ключи и `~/.terraformrc` — в `/root`, шарит кэш
+провайдеров на хосте и пробрасывает переменные `YC_*`:
 
 ```bash
-make tf-plan TF_DOCKER=1
-make tf-apply TF_DOCKER=1
-# или одной командой: make up TF_DOCKER=1
+docker run --rm -i \
+  -v "$(pwd)":/workspace \
+  -v "$HOME/.ssh":/root/.ssh:ro \
+  -v "$HOME/.terraformrc":/root/.terraformrc:ro \
+  -v "$HOME/.cache/terraform":/root/.cache/terraform \
+  -e YC_TOKEN -e YC_CLOUD_ID -e YC_FOLDER_ID -e YC_ZONE \
+  -w /workspace \
+  hashicorp/terraform:1.9.8 \
+  -chdir=terraform plan
 ```
 
-Образ по умолчанию — `hashicorp/terraform:1.9.8`, кэш провайдеров хранится в
-`~/.cache/terraform` на хосте, так что `init` не скачивает провайдеры повторно.
-Заменить образ можно переменной `TF_IMAGE`:
+Чтобы не повторять длинный `docker run`, определите функцию в шелле и
+используйте её как обычный `terraform`:
 
 ```bash
-TF_IMAGE=hashicorp/terraform:1.11.1 ./scripts/tf-docker.sh -chdir=terraform plan
+tf() {
+  docker run --rm -i \
+    -v "$PWD":/workspace \
+    -v "$HOME/.ssh":/root/.ssh:ro \
+    -v "$HOME/.terraformrc":/root/.terraformrc:ro \
+    -v "$HOME/.cache/terraform":/root/.cache/terraform \
+    -e YC_TOKEN -e YC_CLOUD_ID -e YC_FOLDER_ID -e YC_ZONE \
+    -w /workspace \
+    hashicorp/terraform:1.9.8 "$@"
+}
+
+tf -chdir=terraform init
+tf -chdir=terraform plan
+tf -chdir=terraform apply
+tf -chdir=terraform destroy
 ```
+
+Замечания:
+
+- `--rm -i` — контейнер удаляется после завершения; `-i` держит stdin открытым,
+  поэтому confirm-промпт `apply` работает.
+- Кэш провайдеров лежит на хосте в `~/.cache/terraform` — `init` не скачивает
+  их повторно. Образ можно заменить, например, на `hashicorp/terraform:1.11.1`.
+- В контейнер смонтирован только репозиторий, поэтому файл плана сохраняйте в
+  смонтированную папку (например, `-out=terraform/plan.tfplan`), а не в `/tmp`.
+- То же самое запускается скриптом `scripts/tf-docker.sh` (эквивалент команды
+  выше) или через Makefile с флагом `TF_DOCKER=1`:
+
+  ```bash
+  make tf-plan TF_DOCKER=1
+  make tf-apply TF_DOCKER=1   # или: make up TF_DOCKER=1
+  ```
 
 Если инфраструктура уже существует, используйте свой инвентарь, как описано
 ниже.
