@@ -41,6 +41,37 @@ make smoke INVENTORY=inventory/generated.yml
 Или одной командой: `make up` (apply + deploy). Подробности и описание
 переменных — в `terraform/README.md`.
 
+### Запуск Terraform в Docker
+
+Если Terraform не установлен на машине, его можно запускать внутри образа
+`hashicorp/terraform` — ничего ставить не нужно, достаточно Docker. Для этого в
+репозитории есть обёртка `scripts/tf-docker.sh`, которая монтирует репозиторий,
+SSH-ключи и `~/.terraformrc` в контейнер и пробрасывает переменные `YC_*`:
+
+```bash
+# из корня репозитория
+scripts/tf-docker.sh -chdir=terraform init
+scripts/tf-docker.sh -chdir=terraform plan
+scripts/tf-docker.sh -chdir=terraform apply
+scripts/tf-docker.sh -chdir=terraform destroy
+```
+
+Через Makefile тот же самый запуск включается флагом `TF_DOCKER=1`:
+
+```bash
+make tf-plan TF_DOCKER=1
+make tf-apply TF_DOCKER=1
+# или одной командой: make up TF_DOCKER=1
+```
+
+Образ по умолчанию — `hashicorp/terraform:1.9.8`, кэш провайдеров хранится в
+`~/.cache/terraform` на хосте, так что `init` не скачивает провайдеры повторно.
+Заменить образ можно переменной `TF_IMAGE`:
+
+```bash
+TF_IMAGE=hashicorp/terraform:1.11.1 ./scripts/tf-docker.sh -chdir=terraform plan
+```
+
 Если инфраструктура уже существует, используйте свой инвентарь, как описано
 ниже.
 
@@ -187,6 +218,7 @@ inventory/sample.yml        пример инвентаря
 inventory/generated.yml     инвентарь, сгенерированный Terraform (не коммитится)
 terraform/                  создание ВМ, сети и inventory в Yandex Cloud
 terraform/README.md         инструкция по Terraform
+scripts/tf-docker.sh        запуск Terraform в Docker (hashicorp/terraform)
 playbooks/site.yml          основной сценарий
 playbooks/smoke.yml         только проверки
 playbooks/reset.yml         удаление кластера

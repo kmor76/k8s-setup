@@ -16,7 +16,8 @@ default because static addresses consume a separate folder quota.
 
 ## Requirements
 
-- Terraform >= 1.6;
+- Terraform >= 1.6, **or** Docker (run Terraform via `../scripts/tf-docker.sh`,
+  see below);
 - Yandex Cloud CLI (`yc`) for obtaining credentials, optional but convenient;
 - an existing SSH key pair;
 - access to the Yandex Cloud folder where the resources will be created.
@@ -24,6 +25,36 @@ default because static addresses consume a separate folder quota.
 `.terraform.lock.hcl` is committed to pin provider versions. It currently
 contains package hashes for `linux_amd64`; on another platform run
 `terraform providers lock` once to add the missing hashes.
+
+## Running Terraform in Docker
+
+If `terraform` is not installed on the host, use the wrapper script from the
+repository root. It runs the pinned `hashicorp/terraform:1.9.8` image and mounts
+the repository, the SSH keys, `~/.terraformrc` and a persistent provider cache
+(`~/.cache/terraform`); `YC_*` environment variables are passed through:
+
+```bash
+cd ..   # repository root
+
+scripts/tf-docker.sh -chdir=terraform init
+scripts/tf-docker.sh -chdir=terraform plan
+scripts/tf-docker.sh -chdir=terraform apply
+scripts/tf-docker.sh -chdir=terraform destroy
+```
+
+The same via Makefile:
+
+```bash
+make tf-plan TF_DOCKER=1
+make tf-apply TF_DOCKER=1
+make up TF_DOCKER=1
+```
+
+Use `TF_IMAGE` to override the image:
+
+```bash
+TF_IMAGE=hashicorp/terraform:1.11.1 scripts/tf-docker.sh -chdir=terraform plan
+```
 
 ## Authentication
 
