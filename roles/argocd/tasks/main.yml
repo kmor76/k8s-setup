@@ -55,13 +55,18 @@
     mode: "0600"
 
 - name: Apply the ArgoCD install manifest
+  # Server-side apply avoids the kubectl.kubernetes.io/last-applied-configuration
+  # annotation, which exceeds 262144 bytes on the large applicationsets CRD.
   ansible.builtin.command:
-    cmd: "k3s kubectl apply -f {{ argocd_manifest_remote }}"
+    cmd: >-
+      k3s kubectl apply --server-side --force-conflicts
+      -f {{ argocd_manifest_remote }}
   register: argocd_apply
   until: argocd_apply.rc == 0
   retries: 10
   delay: 6
   changed_when: >-
+    'applied' in argocd_apply.stdout or
     'created' in argocd_apply.stdout or
     'configured' in argocd_apply.stdout
 
