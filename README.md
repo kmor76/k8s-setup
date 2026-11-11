@@ -105,7 +105,8 @@ tf -chdir=terraform destroy
 
 **Control node** (машина, откуда запускается Ansible):
 
-- Python 3.10+ и `ansible-core >= 2.15` (Ansible 8+);
+- Python 3.10+ и `ansible-core >= 2.15` (Ansible 8+) **или** Docker (запуск
+  Ansible в образе `willhallonline/ansible`, см. «Запуск Ansible в Docker»);
 - `netaddr` (`pip install netaddr`) — нужен для фильтра `ansible.utils.ipwrap`;
 - коллекции из `collections/requirements.yml`;
 - опционально `ansible-lint` и `yamllint` для `make lint`;
@@ -147,6 +148,54 @@ ansible-playbook playbooks/site.yml -i inventory/prod.yml --ask-become-pass
 
 Если ВМ созданы через Terraform, шаг с ручным инвентарём не нужен:
 используйте сгенерированный `inventory/generated.yml`.
+
+### Запуск Ansible в Docker (без установки Ansible)
+
+Если Ansible не установлен на машине, достаточно Docker — плейбуки
+выполняются внутри образа `willhallonline/ansible:latest` (ansible-core 2.21).
+Команда запускается из корня репозитория: она монтирует репозиторий и SSH-ключи
+(по тому же пути, что записан в `inventory/generated.yml`), принудительно
+подключает `ansible.cfg` и перед запуском доустанавливает `netaddr`
+(нужен фильтру `ansible.utils.ipwrap`):
+
+```bash
+docker run --rm -it \
+  -w "$(pwd)" \
+  -v "$(pwd)":"$(pwd)" \
+  -v "$HOME/.ssh/":"$HOME/.ssh/" \
+  -e ANSIBLE_CONFIG="$(pwd)/ansible.cfg" \
+  willhallonline/ansible:latest \
+  sh -c "pip install --break-system-packages --quiet netaddr && ansible-playbook playbooks/site.yml -i inventory/generated.yml"
+```
+
+Для других плейбуков поменяйте только последнюю команду:
+
+```bash
+# только проверки
+... sh -c "pip install --break-system-packages --quiet netaddr && ansible-playbook playbooks/smoke.yml -i inventory/generated.yml"
+# удаление кластера
+... sh -c "pip install --break-system-packages --quiet netaddr && ansible-playbook playbooks/reset.yml -i inventory/generated.yml"
+```
+
+Замечания:
+
+- Пользователь `deploy`, создаваемый Terraform, имеет passwordless sudo, поэтому
+  на запрос `BECOME password:` достаточно нажать Enter. В неинтерактивных
+  сценариях (CI) используйте `-i` вместо `-it` и направьте stdin в `/dev/null`.
+- `--break-system-packages` нужен из-за PEP 668 в образе; `netaddr` — небольшой
+  pure-Python пакет и ставится за секунды.
+- `-v "$HOME/.ssh/":"$HOME/.ssh/"` пробрасывает ключи по абсолютному пути —
+  именно его `inventory/generated.yml` хранит в `ansible_ssh_private_key_file`.
+- `ANSIBLE_CONFIG` задан явно: смонтированный каталог считается world-writable,
+  и без этого Ansible проигнорировал бы `ansible.cfg`.
+- Тот же запуск доступен как скрипт `scripts/ansible-docker.sh` или через
+  Makefile с флагом `ANSIBLE_DOCKER=1`:
+
+  ```bash
+  make deps ANSIBLE_DOCKER=1
+  make deploy ANSIBLE_DOCKER=1 INVENTORY=inventory/generated.yml
+  make smoke  ANSIBLE_DOCKER=1 INVENTORY=inventory/generated.yml
+  ```
 
 ### Несколько сетевых интерфейсов
 
@@ -245,6 +294,7 @@ inventory/generated.yml     инвентарь, сгенерированный T
 terraform/                  создание ВМ, сети и inventory в Yandex Cloud
 terraform/README.md         инструкция по Terraform
 scripts/tf-docker.sh        запуск Terraform в Docker (hashicorp/terraform)
+scripts/ansible-docker.sh   запуск Ansible в Docker (willhallonline/ansible)
 playbooks/site.yml          основной сценарий
 playbooks/smoke.yml         только проверки
 playbooks/reset.yml         удаление кластера

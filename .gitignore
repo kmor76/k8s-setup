@@ -2,6 +2,7 @@
 *.retry
 __pycache__/
 .ansible/
+.ansible-deps/
 .venv/
 artifacts/
 collections/ansible_collections/
