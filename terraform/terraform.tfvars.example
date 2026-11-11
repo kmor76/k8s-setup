@@ -1,0 +1,41 @@
+# Yandex Cloud credentials are normally provided via environment variables:
+#   export YC_TOKEN="$(yc iam create-token)"
+#   export YC_CLOUD_ID="$(yc config get cloud-id)"
+#   export YC_FOLDER_ID="$(yc config get folder-id)"
+#
+# Uncomment and set these only if you do not use the environment variables.
+# cloud_id  = "b1g..."
+# folder_id = "b1g..."
+
+zone         = "ru-central1-a"
+cluster_name = "k3s"
+agent_count  = 2
+
+ssh_user             = "deploy"
+ssh_public_key_path  = "~/.ssh/id_ed25519.pub"
+ssh_private_key_path = "~/.ssh/id_ed25519"
+
+image_family = "ubuntu-2404-lts"
+platform_id  = "standard-v3"
+
+vm_cores         = 2
+vm_memory        = 4
+vm_core_fraction = 100
+disk_size_gb     = 50
+# network-hdd is cheaper and avoids the network-ssd size quota; use
+# network-ssd if your folder has enough SSD quota.
+disk_type        = "network-hdd"
+
+# Preemptible VMs are cheaper but can be stopped by the cloud at short notice.
+# For a stable control plane set server_preemptible = false.
+server_preemptible = true
+agent_preemptible  = true
+
+# Static addresses are more stable but consume the
+# vpc.externalStaticAddresses.count quota.
+use_static_public_ips = false
+
+# Restrict these CIDRs for a more secure setup.
+allowed_ssh_cidrs      = ["0.0.0.0/0"]
+allowed_api_cidrs      = ["0.0.0.0/0"]
+allowed_nodeport_cidrs = ["0.0.0.0/0"]
