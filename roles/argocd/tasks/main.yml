@@ -42,6 +42,15 @@
     argocd_known_hosts_scan.rc != 0 or
     (argocd_known_hosts_scan.stdout_lines | length) == 0
 
+- name: Build the ArgoCD known_hosts value from the scanned host keys
+  ansible.builtin.set_fact:
+    argocd_ssh_known_hosts: >-
+      {{
+        argocd_known_hosts_scan.stdout_lines
+        | select('search', ' ssh-')
+        | join('\n')
+      }}
+
 - name: Read the repository SSH private key from the control node
   ansible.builtin.set_fact:
     argocd_repo_ssh_key_content: "{{ lookup('file', argocd_repo_ssh_key_path | expanduser) }}"
