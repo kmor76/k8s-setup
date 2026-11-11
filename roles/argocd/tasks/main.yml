@@ -111,28 +111,29 @@
     'created' in argocd_extra_apply.stdout or
     'configured' in argocd_extra_apply.stdout
 
-- name: Restart argocd-server and argocd-repo-server to pick up the new config
+- name: Restart the ArgoCD config consumers to pick up the new settings
   ansible.builtin.command:
     cmd: >-
       k3s kubectl -n {{ argocd_namespace }} rollout restart
       deploy/argocd-server deploy/argocd-repo-server
+      deploy/argocd-dex-server statefulset/argocd-application-controller
   changed_when: false
 
-- name: Wait for the ArgoCD deployments
+- name: Wait for the ArgoCD workloads
   ansible.builtin.command:
     cmd: >-
       k3s kubectl -n {{ argocd_namespace }} rollout status
-      deploy/{{ item }} --timeout={{ argocd_wait_timeout }}s
+      {{ item }} --timeout={{ argocd_wait_timeout }}s
   register: argocd_rollout
   changed_when: false
   until: argocd_rollout.rc == 0
   retries: 5
   delay: 10
   loop:
-    - argocd-server
-    - argocd-repo-server
-    - argocd-application-controller
-    - argocd-redis
+    - deploy/argocd-server
+    - deploy/argocd-repo-server
+    - statefulset/argocd-application-controller
+    - deploy/argocd-redis
 
 - name: Wait for the ArgoCD demo Application to be Healthy and Synced
   ansible.builtin.command:

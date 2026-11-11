@@ -14,7 +14,7 @@ data:
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: argocd-cm
+  name: argocd-ssh-known-hosts-cm
   namespace: "{{ argocd_namespace }}"
 data:
   ssh_known_hosts: |
