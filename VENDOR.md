@@ -28,6 +28,7 @@ Local changes on top of upstream:
 |---|---|---|---|
 | Calico | v3.33.0 | https://raw.githubusercontent.com/projectcalico/calico/v3.33.0/manifests/calico.yaml | `2de8f47595fb9c41b3f47d7b767a1f8e72ecf84057af834738ff12689a234da5` |
 | ingress-nginx | controller-v1.15.1 | https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.15.1/deploy/static/provider/baremetal/deploy.yaml | `16b9b62df45b8ed8f1ecaed0341d583b3360e4b63c41fe00413f6a1fa2f95bec` |
+| ArgoCD | v3.6.1 | https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.1/manifests/install.yaml | `7be23ca7d9ca3d3074dee8332f1ca92a933b990cee7c9cf22cf3843ee8c2913e` |
 
 Local changes:
 
@@ -42,6 +43,7 @@ Local changes:
 - k3s: `v1.37.2+k3s1`
 - Calico: `v3.33.0`
 - ingress-nginx: `1.15.1`
+- ArgoCD: `v3.6.1`
 
 ## Pinned Ansible collections
 
