@@ -17,7 +17,7 @@ Local changes on top of upstream:
   NodePorts (`30080/tcp`, `30443/tcp`) for UFW, firewalld and nftables; the
   Ubuntu package task retries while `unattended-upgrades` holds the apt lock.
 - `roles/k3s_server`: the kubeconfig fetch/merge block is guarded by the
-  `fetch_kubeconfig` variable (default `true`; this repository sets `false`).
+  `fetch_kubeconfig` variable (upstream default `true`).
 - `roles/k3s_server/defaults`: added the `fetch_kubeconfig` default.
 
 `airgap`, `raspberrypi` and `upgrade` roles are intentionally not vendored.

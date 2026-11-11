@@ -199,10 +199,11 @@ docker run --rm -it \
 
 #### Доставка kubeconfig из контейнера на хостовую машину
 
-По умолчанию kubeconfig остаётся на server-узле (`fetch_kubeconfig: false` в
-инвентаре). Забрать его на хост можно отдельным запуском с тегом `kubeconfig`:
-роль скачивает `/etc/rancher/k3s/k3s.yaml` и сохраняет его в `~/.kube/config`
-**на хосте** (каталог `~/.kube` смонтирован в контейнер):
+По умолчанию kubeconfig забирается на control node (`fetch_kubeconfig: true` в
+инвентаре): роль скачивает `/etc/rancher/k3s/k3s.yaml` и сохраняет его в
+`~/.kube/config` **на хосте** (каталог `~/.kube` смонтирован в контейнер).
+Если kubeconfig по какой-то причине не был доставлен, его можно получить
+отдельным запуском с тегом `kubeconfig`:
 
 ```bash
 docker run --rm -it -u 0 \
@@ -294,9 +295,9 @@ ssh deploy@10.0.0.10 'KUBECONFIG=~/.kube/config kubectl get nodes'
 ssh -t deploy@10.0.0.10 kubectl get nodes
 ```
 
-Чтобы получить kubeconfig на control node (нужен локальный `kubectl`),
-задайте в инвентаре `fetch_kubeconfig: true` и перезапустите `site.yml` с тегом
-`kubeconfig`:
+Чтобы получить kubeconfig на control node (нужен локальный `kubectl`), можно
+перезапустить `site.yml` с тегом `kubeconfig` (значение `fetch_kubeconfig` по
+умолчанию уже `true`):
 
 ```bash
 ansible-playbook playbooks/site.yml -i inventory/generated.yml \
