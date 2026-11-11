@@ -21,6 +21,25 @@ data:
 {{ argocd_ssh_known_hosts | indent(4, true) }}
 ---
 apiVersion: v1
+kind: Service
+metadata:
+  name: argocd-server
+  namespace: "{{ argocd_namespace }}"
+spec:
+  type: NodePort
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+      nodePort: {{ argocd_server_nodeport }}
+    - name: https
+      port: 443
+      targetPort: 8080
+      nodePort: {{ argocd_server_https_nodeport }}
+  selector:
+    app.kubernetes.io/name: argocd-server
+---
+apiVersion: v1
 kind: Secret
 metadata:
   name: argocd-secret
