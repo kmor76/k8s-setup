@@ -315,6 +315,54 @@ http://<любой-node-ip>:30080
 https://<любой-node-ip>:30443   # self-signed сертификат
 ```
 
+## ArgoCD (GitOps)
+
+Кластер может включать [ArgoCD](https://argo-cd.readthedocs.io/) для
+gitops-деплоя. Устанавливается отдельно от базового развёртывания:
+
+```bash
+make argocd INVENTORY=inventory/generated.yml BECOME_ARGS=
+```
+
+Что делает плейбук (`playbooks/argocd.yml`, роль `roles/argocd`):
+
+- применяет вендоренный манифест ArgoCD **v3.6.1** (`files/manifests/argocd/`);
+- переводит сервис `argocd-server` в NodePort и включает `server.insecure`
+  (UI по HTTP, без TLS-редиректа);
+- задаёт пароль администратора: bcrypt-хеш кладётся в `argocd-secret`
+  (генерируется через `htpasswd` из значения `argocd_admin_password`);
+- регистрирует Git-репозиторий: приватный SSH-ключ
+  (`argocd_repo_ssh_key_path`) помещается в Secret
+  `argocd-repo-creds`, в `argocd-cm` — known_hosts хоста
+  (`argocd_repo_known_hosts_host`);
+- создаёт демо-Application `demo`, который синхронизирует `argocd/apps/demo`
+  (nginx Deployment + Service в namespace `demo`) из этого репозитория и
+  ждёт статуса `Synced/Healthy`.
+
+Требуется:
+
+- `argocd_admin_password` в инвентаре — для `inventory/generated.yml`
+  задаётся в `terraform.tfvars` (`argocd_admin_password`), иначе плейбук
+  завершится с ошибкой;
+- доступ к `git@gitflic.ru` по SSH с используемым ключом (проверяется
+  автоматически — `ssh-keyscan`);
+- порт NodePort (`argocd_server_nodeport`, по умолчанию `30090`) открыт:
+  security group открывает его из значения `inventory/sample.yml`, role
+  `prereq` — в UFW/firewalld.
+
+Доступ к UI:
+
+```
+http://<любой-node-ip>:30090     # логин admin, пароль из argocd_admin_password
+```
+
+Удаление ArgoCD (вместе с demo-приложением):
+
+```bash
+k3s kubectl delete -f files/manifests/argocd/install.yaml.j2 --wait=false
+k3s kubectl delete ns demo
+```
+
 ## Добавление worker-узла
 
 1. Добавьте хост в группу `agent` в инвентаре.
@@ -354,14 +402,17 @@ scripts/ansible-docker.sh   запуск Ansible в Docker (willhallonline/ansib
 playbooks/site.yml          основной сценарий
 playbooks/smoke.yml         только проверки
 playbooks/reset.yml         удаление кластера
+playbooks/argocd.yml        установка ArgoCD (GitOps)
 roles/prereq                подготовка ОС и firewall (vendor)
 roles/k3s_server            установка server (vendor)
 roles/k3s_agent             установка agent (vendor)
 roles/calico                установка Calico
 roles/ingress_nginx         установка ingress-nginx
+roles/argocd                установка ArgoCD
 roles/local_path            проверка local-path
 roles/smoke_test            smoke-тесты
-files/manifests             vendor-манифесты Calico и ingress-nginx
+files/manifests             vendor-манифесты Calico, ingress-nginx и ArgoCD
+argocd/apps/demo            демо-приложение, синхронизируемое ArgoCD
 VENDOR.md                   версии и источники upstream
 ```
 

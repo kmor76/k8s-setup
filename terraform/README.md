@@ -163,6 +163,7 @@ make deploy INVENTORY=inventory/generated.yml BECOME_ARGS=
 | `server_preemptible` | `true` | Preemptible control plane |
 | `agent_preemptible` | `true` | Preemptible agents |
 | `use_static_public_ips` | `false` | Reserve static public IPs |
+| `argocd_admin_password` | `""` | ArgoCD admin password written to the generated inventory |
 | `allowed_ssh_cidrs` | `["0.0.0.0/0"]` | CIDRs allowed to use SSH |
 | `allowed_api_cidrs` | `["0.0.0.0/0"]` | CIDRs allowed to use the k3s API |
 | `allowed_nodeport_cidrs` | `["0.0.0.0/0"]` | CIDRs allowed to use NodePorts |
