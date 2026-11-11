@@ -63,6 +63,16 @@
     group: root
     mode: "0600"
 
+- name: Ensure the ArgoCD namespace exists
+  # The v3 install.yaml references namespace "argocd" but does not define it.
+  ansible.builtin.command:
+    cmd: "k3s kubectl create namespace {{ argocd_namespace }}"
+  register: argocd_ns_create
+  changed_when: "'created' in argocd_ns_create.stdout"
+  failed_when:
+    - argocd_ns_create.rc != 0
+    - "'AlreadyExists' not in argocd_ns_create.stderr"
+
 - name: Apply the ArgoCD install manifest
   # Server-side apply avoids the kubectl.kubernetes.io/last-applied-configuration
   # annotation, which exceeds 262144 bytes on the large applicationsets CRD.
