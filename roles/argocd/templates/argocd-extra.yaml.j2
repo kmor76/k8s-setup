@@ -1,0 +1,65 @@
+# ArgoCD post-install configuration, applied with kubectl apply so it is
+# idempotent. Rendered by the argocd role.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-cmd-params-cm
+  namespace: {{ argocd_namespace }}
+data:
+  # Serve the UI over plain HTTP so it works via the NodePort without a
+  # load balancer or TLS certificate.
+  server.insecure: "true"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-cm
+  namespace: {{ argocd_namespace }}
+data:
+  ssh_known_hosts: |
+{{ argocd_ssh_known_hosts | indent(4) }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: argocd-secret
+  namespace: {{ argocd_namespace }}
+stringData:
+  admin.password: "{{ argocd_admin_bcrypt }}"
+  admin.passwordMtime: "{{ argocd_admin_mtime }}"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: argocd-repo-creds
+  namespace: {{ argocd_namespace }}
+  labels:
+    argocd.argoproj.io/secret-type: repository
+stringData:
+  type: git
+  url: "{{ argocd_repo_url }}"
+  project: default
+  sshPrivateKey: |
+{{ argocd_repo_ssh_key_content | indent(4) }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ argocd_app_name }}
+  namespace: {{ argocd_namespace }}
+spec:
+  project: default
+  source:
+    repoURL: "{{ argocd_repo_url }}"
+    targetRevision: {{ argocd_app_target_revision }}
+    path: {{ argocd_app_path }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ argocd_app_namespace }}
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

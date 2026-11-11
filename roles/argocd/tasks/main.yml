@@ -1,0 +1,125 @@
+---
+- name: Assert required ArgoCD variables
+  ansible.builtin.assert:
+    that:
+      - argocd_admin_password | length > 0
+      - argocd_repo_url | length > 0
+    fail_msg: >-
+      argocd_admin_password and argocd_repo_url must be set in the inventory.
+
+- name: Install apache2-utils for the htpasswd bcrypt generator
+  ansible.builtin.apt:
+    name: apache2-utils
+    state: present
+  register: argocd_apt
+  until: argocd_apt is not failed
+  retries: 5
+  delay: 10
+
+- name: Generate the ArgoCD admin password bcrypt hash
+  ansible.builtin.command:
+    argv:
+      - htpasswd
+      - -bnBC
+      - "10"
+      - ""
+      - "{{ argocd_admin_password }}"
+  register: argocd_admin_bcrypt_raw
+  no_log: true
+  changed_when: false
+
+- name: Normalize the admin bcrypt hash and password mtime
+  ansible.builtin.set_fact:
+    argocd_admin_bcrypt: "{{ argocd_admin_bcrypt_raw.stdout | regex_replace('^:', '') | trim }}"
+    argocd_admin_mtime: "{{ ansible_date_time.iso8601 }}"
+
+- name: Scan the repository host key for the ArgoCD known_hosts
+  ansible.builtin.command:
+    cmd: ssh-keyscan -t ed25519 "{{ argocd_repo_known_hosts_host }}"
+  register: argocd_known_hosts_scan
+  changed_when: false
+  failed_when: >-
+    argocd_known_hosts_scan.rc != 0 or
+    (argocd_known_hosts_scan.stdout_lines | length) == 0
+
+- name: Read the repository SSH private key from the control node
+  ansible.builtin.set_fact:
+    argocd_repo_ssh_key_content: "{{ lookup('file', argocd_repo_ssh_key_path | expanduser) }}"
+
+- name: Render the ArgoCD install manifest on the server
+  ansible.builtin.template:
+    src: "{{ role_path }}/../../files/manifests/argocd/install.yaml.j2"
+    dest: "{{ argocd_manifest_remote }}"
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Apply the ArgoCD install manifest
+  ansible.builtin.command:
+    cmd: "k3s kubectl apply -f {{ argocd_manifest_remote }}"
+  register: argocd_apply
+  until: argocd_apply.rc == 0
+  retries: 10
+  delay: 6
+  changed_when: >-
+    'created' in argocd_apply.stdout or
+    'configured' in argocd_apply.stdout
+
+- name: Render the ArgoCD configuration manifest on the server
+  ansible.builtin.template:
+    src: argocd-extra.yaml.j2
+    dest: "{{ argocd_extra_manifest_remote }}"
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Apply the ArgoCD configuration manifest
+  ansible.builtin.command:
+    cmd: "k3s kubectl apply -f {{ argocd_extra_manifest_remote }}"
+  register: argocd_extra_apply
+  until: argocd_extra_apply.rc == 0
+  retries: 10
+  delay: 6
+  changed_when: >-
+    'created' in argocd_extra_apply.stdout or
+    'configured' in argocd_extra_apply.stdout
+
+- name: Restart argocd-server and argocd-repo-server to pick up the new config
+  ansible.builtin.command:
+    cmd: >-
+      k3s kubectl -n {{ argocd_namespace }} rollout restart
+      deploy/argocd-server deploy/argocd-repo-server
+  changed_when: false
+
+- name: Wait for the ArgoCD deployments
+  ansible.builtin.command:
+    cmd: >-
+      k3s kubectl -n {{ argocd_namespace }} rollout status
+      deploy/{{ item }} --timeout={{ argocd_wait_timeout }}s
+  register: argocd_rollout
+  changed_when: false
+  until: argocd_rollout.rc == 0
+  retries: 5
+  delay: 10
+  loop:
+    - argocd-server
+    - argocd-repo-server
+    - argocd-application-controller
+    - argocd-redis
+
+- name: Wait for the ArgoCD demo Application to be Healthy and Synced
+  ansible.builtin.command:
+    cmd: >-
+      k3s kubectl -n {{ argocd_namespace }} get app {{ argocd_app_name }}
+      -o jsonpath={.status.sync.status}/{.status.health.status}
+  register: argocd_app_status
+  changed_when: false
+  until: (argocd_app_status.stdout | trim) == 'Synced/Healthy'
+  retries: 60
+  delay: 10
+
+- name: Show the ArgoCD access URL
+  ansible.builtin.debug:
+    msg: >-
+      ArgoCD UI: http://{{ ansible_host }}:{{ argocd_server_nodeport }}
+      (login: admin, password from argocd_admin_password)

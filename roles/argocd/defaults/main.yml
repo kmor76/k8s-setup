@@ -1,0 +1,29 @@
+---
+# ArgoCD installation on the first k3s server.
+argocd_namespace: argocd
+argocd_version: v3.6.1
+argocd_manifest_remote: /tmp/argocd.yaml
+argocd_extra_manifest_remote: /tmp/argocd-extra.yaml
+argocd_wait_timeout: 300
+
+# Access. The argocd-server Service is exposed as NodePorts; with
+# server.insecure the UI is served over HTTP on argocd_server_nodeport.
+argocd_server_nodeport: 30090
+argocd_server_https_nodeport: 30444
+
+# Admin credentials. argocd_admin_password must be set in the inventory.
+# The plaintext value is only used to generate a bcrypt hash for the
+# argocd-secret and is never stored by the playbook.
+argocd_admin_password: ""
+
+# Git repository that ArgoCD reads (the demo Application uses it). The
+# private SSH key is installed into the cluster as a repository Secret.
+argocd_repo_url: git@gitflic.ru:kmor76/k8s-setup.git
+argocd_repo_ssh_key_path: "~/.ssh/id_ed25519"
+argocd_repo_known_hosts_host: gitflic.ru
+
+# Demo Application managed by ArgoCD.
+argocd_app_name: demo
+argocd_app_path: argocd/apps/demo
+argocd_app_namespace: demo
+argocd_app_target_revision: HEAD
