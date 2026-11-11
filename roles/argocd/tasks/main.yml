@@ -35,7 +35,7 @@
 
 - name: Scan the repository host key for the ArgoCD known_hosts
   ansible.builtin.command:
-    cmd: ssh-keyscan -t ed25519 "{{ argocd_repo_known_hosts_host }}"
+    cmd: ssh-keyscan -t rsa,ecdsa,ed25519 "{{ argocd_repo_known_hosts_host }}"
   register: argocd_known_hosts_scan
   changed_when: false
   failed_when: >-
