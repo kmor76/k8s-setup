@@ -250,6 +250,7 @@
           register: k3s_server_mv_result
           changed_when:
             - k3s_server_mv_result.rc == 0
+      tags: kubeconfig
 
     - name: Get the token if randomly generated
       when:

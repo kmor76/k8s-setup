@@ -197,6 +197,52 @@ docker run --rm -it \
   make smoke  ANSIBLE_DOCKER=1 INVENTORY=inventory/generated.yml
   ```
 
+#### Доставка kubeconfig из контейнера на хостовую машину
+
+По умолчанию kubeconfig остаётся на server-узле (`fetch_kubeconfig: false` в
+инвентаре). Забрать его на хост можно отдельным запуском с тегом `kubeconfig`:
+роль скачивает `/etc/rancher/k3s/k3s.yaml` и сохраняет его в `~/.kube/config`
+**на хосте** (каталог `~/.kube` смонтирован в контейнер):
+
+```bash
+docker run --rm -it -u 0 \
+  -w "$(pwd)" \
+  -v "$(pwd)":"$(pwd)" \
+  -v "$HOME/.ssh/":"$HOME/.ssh/" \
+  -v "$HOME/.kube":/root/.kube \
+  -e ANSIBLE_CONFIG="$(pwd)/ansible.cfg" \
+  willhallonline/ansible:latest \
+  sh -c "apk add --no-cache kubectl >/dev/null && pip install --break-system-packages --quiet netaddr && \
+    ansible-playbook playbooks/site.yml -i inventory/generated.yml --tags kubeconfig \
+    -e fetch_kubeconfig=true -e api_endpoint=84.201.133.60 && \
+    chown -R 1000:1000 /root/.kube"
+```
+
+Замечания к этой команде:
+
+- Контейнер запускается от root (`-u 0`): kubectl ставится через `apk`
+  (musl-сборка для Alpine). Скачивать официальный бинарник kubectl не стоит —
+  он собран под glibc и на Alpine не выполняется.
+- Роль выполняет задачи «kubeconfig» на control node (контейнер) и пишет
+  `~/.kube/config.new`, затем объединяет его в `~/.kube/config`. Каталог
+  `~/.kube` смонтирован в `/root/.kube` (HOME=/root при `-u 0`), поэтому оба
+  файла оказываются на хосте.
+- `chown -R 1000:1000 /root/.kube` в конце возвращает владельца файлов
+  пользователю хоста — без этого они останутся от root (0600) и будут
+  недоступны.
+- `-e api_endpoint=<публичный IP cp1>` подставляет публичный адрес в
+  `server:` kubeconfig: по умолчанию в инвентаре записан приватный IP
+  (`10.0.0.x`), недоступный с хоста. Сертификат k3s включает публичный IP
+  (он добавлен в `tls-san` при создании ВМ).
+- Тег `kubeconfig` вынесен на блок fetch в роли `k3s_server` — без этой
+  правки `--tags kubeconfig` не выполнял копирование.
+- Полученный `~/.kube/config` используется обычным `kubectl` на хосте
+  (контекст `k3s-ansible`):
+
+  ```bash
+  kubectl --context k3s-ansible get nodes
+  ```
+
 ### Несколько сетевых интерфейсов
 
 Если у узла несколько интерфейсов (например, Ethernet + Wi-Fi), k3s по умолчанию
@@ -248,9 +294,19 @@ ssh deploy@10.0.0.10 'KUBECONFIG=~/.kube/config kubectl get nodes'
 ssh -t deploy@10.0.0.10 kubectl get nodes
 ```
 
-Чтобы получить kubeconfig на control node, задайте в инвентаре
-`fetch_kubeconfig: true` (нужен локальный `kubectl`) и перезапустите
-`site.yml` с тегом `kubeconfig`.
+Чтобы получить kubeconfig на control node (нужен локальный `kubectl`),
+задайте в инвентаре `fetch_kubeconfig: true` и перезапустите `site.yml` с тегом
+`kubeconfig`:
+
+```bash
+ansible-playbook playbooks/site.yml -i inventory/generated.yml \
+  --tags kubeconfig -e fetch_kubeconfig=true -e api_endpoint=84.201.133.60
+```
+
+При запуске Ansible в Docker kubeconfig из контейнера доставляется на хост
+в `~/.kube/config` — см. «Доставка kubeconfig из контейнера на хостовую
+машину» выше. В обоих случаях адрес `server:` в kubeconfig нужно заменить на
+публичный IP (по умолчанию в инвентаре приватный IP, недоступный с хоста).
 
 Доступ к приложениям:
 
