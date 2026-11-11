@@ -33,6 +33,7 @@ locals {
   inventory_vars = merge(local.sample_vars, {
     ansible_user                 = var.ssh_user
     ansible_ssh_private_key_file = pathexpand(var.ssh_private_key_path)
+    argocd_admin_password        = var.argocd_admin_password
 
     # Nodes talk to the API over the private network; the public address is
     # added to tls-san so kubectl can still be used from outside the VPC.

@@ -35,6 +35,10 @@ agent_preemptible  = true
 # vpc.externalStaticAddresses.count quota.
 use_static_public_ips = false
 
+# ArgoCD admin password, written to inventory/generated.yml. Leave empty to
+# keep ArgoCD unconfigured (the argocd playbook fails on an empty password).
+argocd_admin_password = ""
+
 # Restrict these CIDRs for a more secure setup.
 allowed_ssh_cidrs      = ["0.0.0.0/0"]
 allowed_api_cidrs      = ["0.0.0.0/0"]

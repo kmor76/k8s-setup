@@ -37,6 +37,13 @@ resource "yandex_vpc_security_group" "k3s" {
     v4_cidr_blocks = var.allowed_nodeport_cidrs
   }
 
+  ingress {
+    description    = "ArgoCD UI NodePort"
+    protocol       = "TCP"
+    port           = local.sample_vars["argocd_server_nodeport"]
+    v4_cidr_blocks = var.allowed_nodeport_cidrs
+  }
+
   egress {
     description    = "Allow all outbound traffic"
     protocol       = "ANY"

@@ -1,0 +1,7 @@
+---
+- name: Install ArgoCD
+  hosts: "{{ groups['server'][0] }}"
+  gather_facts: true
+  become: true
+  roles:
+    - argocd
