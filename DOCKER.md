@@ -21,7 +21,7 @@
 | Terraform / Ansible | **не нужны** — запускаются в образах `hashicorp/terraform:1.9.8` и `willhallonline/ansible:latest` (образы скачиваются автоматически при первом запуске) |
 | Yandex Cloud CLI (`yc`) | нужен только для получения OAuth-токена; если его нет — принимательский токен кластера Yandex Cloud (получается по инструкции Yandex) можно подставить в `YC_TOKEN` вручную |
 | SSH-ключи | пара `~/.ssh/id_ed25519(.pub)` по умолчанию; публичный ключ Terraform ставит на ВМ, приватный использует Ansible для подключения, а ArgoCD — для доступа к Git-репозиторию `git@gitflic.ru` |
-| `~/.terraformrc` | конфигурация с зеркалом провайдера `yandex-cloud/yandex`; без неё `terraform init` в контейнере не найдёт провайдера. Монтируется в контейнер в `/root/.terraformrc` |
+| `~/.terraformrc` | конфигурация с зеркалом провайдера `yandex-cloud/yandex`; без неё `terraform init` в контейнере не найдёт провайдера. Монтируется в контейнер в `/root/.terraformrc`. Пример — `terraform/.terraformrc.example`: скопируйте его в `~/.terraformrc` |
 | Доступ к Git-репозиторию по SSH | приватный ключ должен иметь доступ к репозиторию `argocd_repo_url` (по умолчанию `git@gitflic.ru:kmor76/k8s-setup.git`) |
 
 ### Переменные окружения (для Terraform)
@@ -39,6 +39,12 @@ export YC_ZONE="ru-central1-a"
 ### Переменные конфигурации
 
 Два файла отвечают за настройку развёртывания:
+
+> **`~/.terraformrc`** — зеркало провайдера. Готовый пример лежит в репозитории
+> (`terraform/.terraformrc.example`); скопируйте его на control node:
+> `cp terraform/.terraformrc.example ~/.terraformrc`. Он настраивает
+> `terraform init` на зеркало `https://terraform-mirror.yandexcloud.net/` —
+> без этого шаг 1 не найдёт провайдера `yandex-cloud/yandex`.
 
 **1. `terraform/terraform.tfvars`** — параметры инфраструктуры. Скопируйте пример
 и отредактируйте:
