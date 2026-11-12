@@ -214,6 +214,10 @@ docker run --rm -it \
 отдельным запуском с тегом `kubeconfig`:
 
 ```bash
+# публичный IP сервера cp1 — извлекается из сгенерированного инвентаря
+export CP1_IP=$(grep -A4 '"cp1"' inventory/generated.yml \
+  | grep '"ansible_host"' | sed -E 's/.*"ansible_host": "([^"]+)".*/\1/')
+
 docker run --rm -it -u 0 \
   -w "$(pwd)" \
   -v "$(pwd)":"$(pwd)" \
@@ -223,7 +227,7 @@ docker run --rm -it -u 0 \
   willhallonline/ansible:latest \
   sh -c "apk add --no-cache kubectl >/dev/null && pip install --break-system-packages --quiet netaddr && \
     ansible-playbook playbooks/site.yml -i inventory/generated.yml --tags kubeconfig \
-    -e fetch_kubeconfig=true -e api_endpoint=84.201.133.60 && \
+    -e fetch_kubeconfig=true -e api_endpoint=$CP1_IP && \
     chown -R 1000:1000 /root/.kube"
 ```
 

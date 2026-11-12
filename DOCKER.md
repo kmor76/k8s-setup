@@ -265,6 +265,10 @@ kubeconfig выполняется специальным запуском:
   `0600` от root будут недоступны).
 
 ```bash
+# публичный IP сервера cp1 — извлекается из сгенерированного инвентаря (см. выше)
+export CP1_IP=$(grep -A4 '"cp1"' inventory/generated.yml \
+  | grep '"ansible_host"' | sed -E 's/.*"ansible_host": "([^"]+)".*/\1/')
+
 docker run --rm -it -u 0 \
   -w "$(pwd)" \
   -v "$(pwd)":"$(pwd)" \
@@ -274,11 +278,11 @@ docker run --rm -it -u 0 \
   willhallonline/ansible:latest \
   sh -c "apk add --no-cache kubectl >/dev/null && pip install --break-system-packages --quiet netaddr && \
     ansible-playbook playbooks/site.yml -i inventory/generated.yml --tags kubeconfig \
-    -e fetch_kubeconfig=true -e api_endpoint=84.201.133.60 && \
+    -e fetch_kubeconfig=true -e api_endpoint=$CP1_IP && \
     chown -R 1000:1000 /root/.kube"
 ```
 
-Замените `84.201.133.60` на актуальный публичный IP сервера `cp1` (см. `terraform output`).
+`$CP1_IP` подставляется хостовым шеллом перед запуском контейнера: `sh -c "... -e api_endpoint=$CP1_IP ..."` разворачивается в фактический IP, например `51.250.72.80`. Если он не определился (пустая строка), проверьте, что в `inventory/generated.yml` есть блок `cp1` с ключом `ansible_host`.
 
 После завершения kubeconfig доступен на хосте обычному `kubectl` (контекст
 `k3s-ansible`):
