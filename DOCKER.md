@@ -100,6 +100,7 @@ docker run --rm -i \
   -v "$HOME/.ssh":/root/.ssh:ro \
   -v "$HOME/.terraformrc":/root/.terraformrc:ro \
   -v "$HOME/.cache/terraform":/root/.cache/terraform \
+  -e HOME="$HOME" \
   -e YC_TOKEN -e YC_CLOUD_ID -e YC_FOLDER_ID -e YC_ZONE \
   -w /workspace \
   hashicorp/terraform:1.9.8 \
@@ -111,6 +112,7 @@ docker run --rm -i \
   -v "$HOME/.ssh":/root/.ssh:ro \
   -v "$HOME/.terraformrc":/root/.terraformrc:ro \
   -v "$HOME/.cache/terraform":/root/.cache/terraform \
+  -e HOME="$HOME" \
   -e YC_TOKEN -e YC_CLOUD_ID -e YC_FOLDER_ID -e YC_ZONE \
   -w /workspace \
   hashicorp/terraform:1.9.8 \
@@ -122,6 +124,7 @@ docker run --rm -i \
   -v "$HOME/.ssh":/root/.ssh:ro \
   -v "$HOME/.terraformrc":/root/.terraformrc:ro \
   -v "$HOME/.cache/terraform":/root/.cache/terraform \
+  -e HOME="$HOME" \
   -e YC_TOKEN -e YC_CLOUD_ID -e YC_FOLDER_ID -e YC_ZONE \
   -w /workspace \
   hashicorp/terraform:1.9.8 \
@@ -130,6 +133,11 @@ docker run --rm -i \
 
 Замечания:
 
+- `-e HOME="$HOME"` передаёт домашний каталог хоста: без него внутри образа
+  `HOME=/root`, и в сгенерированном `inventory/generated.yml` путь к ключу
+  получится `/root/.ssh/id_ed25519`, недоступный ни на хосте, ни в
+  Ansible-контейнере (шаг 2 упадёт с `no such identity: /root/.ssh/id_ed25519:
+  Permission denied`).
 - `--rm -i` — контейнер удаляется после завершения; `-i` держит stdin открытым,
   поэтому confirm-промпт `apply` работает.
 - Кэш провайдеров лежит на хосте в `~/.cache/terraform` — повторный `init` ничего
@@ -148,6 +156,7 @@ tf() {
     -v "$HOME/.ssh":/root/.ssh:ro \
     -v "$HOME/.terraformrc":/root/.terraformrc:ro \
     -v "$HOME/.cache/terraform":/root/.cache/terraform \
+    -e HOME="$HOME" \
     -e YC_TOKEN -e YC_CLOUD_ID -e YC_FOLDER_ID -e YC_ZONE \
     -w /workspace \
     hashicorp/terraform:1.9.8 "$@"

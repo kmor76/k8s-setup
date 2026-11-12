@@ -55,6 +55,7 @@ docker run --rm -i \
   -v "$HOME/.ssh":/root/.ssh:ro \
   -v "$HOME/.terraformrc":/root/.terraformrc:ro \
   -v "$HOME/.cache/terraform":/root/.cache/terraform \
+  -e HOME="$HOME" \
   -e YC_TOKEN -e YC_CLOUD_ID -e YC_FOLDER_ID -e YC_ZONE \
   -w /workspace \
   hashicorp/terraform:1.9.8 \
@@ -71,6 +72,7 @@ tf() {
     -v "$HOME/.ssh":/root/.ssh:ro \
     -v "$HOME/.terraformrc":/root/.terraformrc:ro \
     -v "$HOME/.cache/terraform":/root/.cache/terraform \
+    -e HOME="$HOME" \
     -e YC_TOKEN -e YC_CLOUD_ID -e YC_FOLDER_ID -e YC_ZONE \
     -w /workspace \
     hashicorp/terraform:1.9.8 "$@"
@@ -83,6 +85,10 @@ tf -chdir=terraform destroy
 ```
 
 Замечания:
+
+- `HOME` передаётся явно (`-e HOME="$HOME"`): иначе внутри образа `HOME=/root`,
+  и в сгенерированном `inventory/generated.yml` путь к ключу получится
+  `/root/.ssh/id_ed25519` — невалидный ни для хоста, ни для Ansible-контейнера.
 
 - `--rm -i` — контейнер удаляется после завершения; `-i` держит stdin открытым,
   поэтому confirm-промпт `apply` работает.

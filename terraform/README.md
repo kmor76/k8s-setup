@@ -40,6 +40,7 @@ docker run --rm -i \
   -v "$HOME/.ssh":/root/.ssh:ro \
   -v "$HOME/.terraformrc":/root/.terraformrc:ro \
   -v "$HOME/.cache/terraform":/root/.cache/terraform \
+  -e HOME="$HOME" \
   -e YC_TOKEN -e YC_CLOUD_ID -e YC_FOLDER_ID -e YC_ZONE \
   -w /workspace \
   hashicorp/terraform:1.9.8 \
@@ -56,6 +57,7 @@ tf() {
     -v "$HOME/.ssh":/root/.ssh:ro \
     -v "$HOME/.terraformrc":/root/.terraformrc:ro \
     -v "$HOME/.cache/terraform":/root/.cache/terraform \
+    -e HOME="$HOME" \
     -e YC_TOKEN -e YC_CLOUD_ID -e YC_FOLDER_ID -e YC_ZONE \
     -w /workspace \
     hashicorp/terraform:1.9.8 "$@"
@@ -71,6 +73,10 @@ Notes:
 
 - `--rm -i` removes the container on exit; `-i` keeps stdin open so the `apply`
   confirmation prompt works.
+- `-e HOME="$HOME"` passes the host home directory: without it HOME inside the
+  image is `/root`, so `pathexpand("~/.ssh/...")` would write `/root/.ssh/...`
+  paths (not valid on the host) into `inventory/generated.yml`. The wrapper
+  `../scripts/tf-docker.sh` already does this.
 - The provider cache lives on the host at `~/.cache/terraform`, so `init` does
   not re-download providers. Replace the image with e.g.
   `hashicorp/terraform:1.11.1` if needed.
