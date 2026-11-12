@@ -134,6 +134,13 @@ variable "use_static_public_ips" {
   default     = false
 }
 
+variable "argocd_admin_password" {
+  description = "ArgoCD admin password written to the generated inventory. Keep empty unless ArgoCD is deployed."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 variable "allowed_ssh_cidrs" {
   description = "CIDRs allowed to connect over SSH."
   type        = list(string)

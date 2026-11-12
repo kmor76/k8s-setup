@@ -62,9 +62,26 @@ k3s_cluster:
     ingress_http_nodeport: 30080
     ingress_https_nodeport: 30443
 
-    # Keep the admin kubeconfig on the server only. Set to true to fetch and
-    # merge it into ~/.kube/config on the Ansible control node.
-    fetch_kubeconfig: false
+    # ArgoCD (playbooks/argocd.yml, make argocd). The admin password is set
+    # separately for the generated inventory (terraform var argocd_admin_password)
+    # or directly in other inventories; the playbook fails if it is empty.
+    argocd_namespace: argocd
+    argocd_version: v3.6.1
+    argocd_server_nodeport: 30090
+    argocd_server_https_nodeport: 30444
+    argocd_admin_password: ""
+    # Repository that ArgoCD reads (demo Application); the SSH key installed
+    # on the VMs is placed into the cluster as a repository credential.
+    argocd_repo_url: git@gitflic.ru:kmor76/k8s-setup.git
+    argocd_repo_known_hosts_host: gitflic.ru
+    argocd_app_name: demo
+    argocd_app_path: argocd/apps/demo
+    argocd_app_namespace: demo
+
+    # Fetch the admin kubeconfig to the Ansible control node and merge it into
+    # ~/.kube/config. Requires kubectl on the control node; the fetch is
+    # otherwise skipped. Disable to keep the kubeconfig on the server only.
+    fetch_kubeconfig: true
     user_kubectl: true
 
     # Configure UFW/firewalld on the nodes when they are active.

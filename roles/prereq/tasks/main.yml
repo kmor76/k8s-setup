@@ -154,6 +154,7 @@
         - { port: "4789", proto: "udp" }    # Calico VXLAN
         - { port: "{{ ingress_http_nodeport | default(30080) }}", proto: "tcp" }   # ingress-nginx HTTP NodePort
         - { port: "{{ ingress_https_nodeport | default(30443) }}", proto: "tcp" }  # ingress-nginx HTTPS NodePort
+        - { port: "{{ argocd_server_nodeport | default(30090) }}", proto: "tcp" }  # ArgoCD UI NodePort
 
     - name: If ufw enabled, allow default CIDRs
       when:
@@ -204,6 +205,7 @@
         - 4789/udp   # Calico VXLAN
         - "{{ ingress_http_nodeport | default(30080) }}/tcp"   # ingress-nginx HTTP NodePort
         - "{{ ingress_https_nodeport | default(30443) }}/tcp"  # ingress-nginx HTTPS NodePort
+        - "{{ argocd_server_nodeport | default(30090) }}/tcp"  # ArgoCD UI NodePort
 
     - name: If firewalld enabled, allow node CIDRs
       ansible.posix.firewalld:

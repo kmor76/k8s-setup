@@ -40,7 +40,7 @@ else
 TF := terraform
 endif
 
-.PHONY: deps lint deploy smoke reset \
+.PHONY: deps lint deploy smoke reset argocd \
 	tf-init tf-fmt tf-validate tf-plan tf-apply tf-destroy tf-output \
 	ansible-image \
 	up down
@@ -64,6 +64,9 @@ smoke:
 
 reset:
 	$(ANSIBLE_PLAYBOOK) $(PLAYBOOK_DIR)/reset.yml -i $(INVENTORY) $(BECOME_ARGS)
+
+argocd:
+	$(ANSIBLE_PLAYBOOK) $(PLAYBOOK_DIR)/argocd.yml -i $(INVENTORY) $(BECOME_ARGS)
 
 tf-init:
 	$(TF) -chdir=$(TF_DIR) init
