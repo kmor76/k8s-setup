@@ -31,15 +31,15 @@ contains package hashes for `linux_amd64`; on another platform run
 If `terraform` is not installed on the host, run it inside the
 `hashicorp/terraform:1.9.8` image instead. Run the following command from the
 repository root. It mounts the repository at `/workspace` (the working
-directory), the SSH keys and `~/.terraformrc` at `/root`, shares the host
-provider cache, and forwards the `YC_*` environment variables:
+directory), the SSH keys, `~/.terraformrc` and the provider cache at the host
+`$HOME` paths, and forwards the `YC_*` environment variables:
 
 ```bash
 docker run --rm -i \
   -v "$(pwd)":/workspace \
-  -v "$HOME/.ssh":/root/.ssh:ro \
-  -v "$HOME/.terraformrc":/root/.terraformrc:ro \
-  -v "$HOME/.cache/terraform":/root/.cache/terraform \
+  -v "$HOME/.ssh":"$HOME/.ssh":ro \
+  -v "$HOME/.terraformrc":"$HOME/.terraformrc":ro \
+  -v "$HOME/.cache/terraform":"$HOME/.cache/terraform" \
   -e HOME="$HOME" \
   -e YC_TOKEN -e YC_CLOUD_ID -e YC_FOLDER_ID -e YC_ZONE \
   -w /workspace \
@@ -54,9 +54,9 @@ like plain `terraform`:
 tf() {
   docker run --rm -i \
     -v "$PWD":/workspace \
-    -v "$HOME/.ssh":/root/.ssh:ro \
-    -v "$HOME/.terraformrc":/root/.terraformrc:ro \
-    -v "$HOME/.cache/terraform":/root/.cache/terraform \
+    -v "$HOME/.ssh":"$HOME/.ssh":ro \
+    -v "$HOME/.terraformrc":"$HOME/.terraformrc":ro \
+    -v "$HOME/.cache/terraform":"$HOME/.cache/terraform" \
     -e HOME="$HOME" \
     -e YC_TOKEN -e YC_CLOUD_ID -e YC_FOLDER_ID -e YC_ZONE \
     -w /workspace \
@@ -73,9 +73,10 @@ Notes:
 
 - `--rm -i` removes the container on exit; `-i` keeps stdin open so the `apply`
   confirmation prompt works.
-- `-e HOME="$HOME"` passes the host home directory: without it HOME inside the
-  image is `/root`, so `pathexpand("~/.ssh/...")` would write `/root/.ssh/...`
-  paths (not valid on the host) into `inventory/generated.yml`. The wrapper
+- `-e HOME="$HOME"` passes the host home directory, and the volumes are mounted
+  at the same host `$HOME` paths: without it HOME inside the image would be
+  `/root`, so `pathexpand("~/.ssh/...")` would write `/root/.ssh/...` paths (not
+  valid on the host) into `inventory/generated.yml`. The wrapper
   `../scripts/tf-docker.sh` already does this.
 - The provider cache lives on the host at `~/.cache/terraform`, so `init` does
   not re-download providers. Replace the image with e.g.

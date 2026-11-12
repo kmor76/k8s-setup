@@ -21,7 +21,7 @@
 | Terraform / Ansible | **не нужны** — запускаются в образах `hashicorp/terraform:1.9.8` и `willhallonline/ansible:latest` (образы скачиваются автоматически при первом запуске) |
 | Yandex Cloud CLI (`yc`) | нужен только для получения OAuth-токена; если его нет — принимательский токен кластера Yandex Cloud (получается по инструкции Yandex) можно подставить в `YC_TOKEN` вручную |
 | SSH-ключи | пара `~/.ssh/id_ed25519(.pub)` по умолчанию; публичный ключ Terraform ставит на ВМ, приватный использует Ansible для подключения, а ArgoCD — для доступа к Git-репозиторию `git@gitflic.ru` |
-| `~/.terraformrc` | конфигурация с зеркалом провайдера `yandex-cloud/yandex`; без неё `terraform init` в контейнере не найдёт провайдера. Монтируется в контейнер в `/root/.terraformrc`. Пример — `terraform/.terraformrc.example`: скопируйте его в `~/.terraformrc` |
+| `~/.terraformrc` | конфигурация с зеркалом провайдера `yandex-cloud/yandex`; без неё `terraform init` в контейнере не найдёт провайдера. Монтируется в контейнер по хостовому пути (`"$HOME/.terraformrc"`, см. шаг 1). Пример — `terraform/.terraformrc.example`: скопируйте его в `~/.terraformrc` |
 | Доступ к Git-репозиторию по SSH | приватный ключ должен иметь доступ к репозиторию `argocd_repo_url` (по умолчанию `git@gitflic.ru:kmor76/k8s-setup.git`) |
 
 ### Переменные окружения (для Terraform)
@@ -85,8 +85,9 @@ Terraform читает его и генерирует `inventory/generated.yml`,
 ## Шаг 1. Запуск Terraform в Docker
 
 Контейнер запускается из корня репозитория. Он монтирует репозиторий в
-`/workspace` (рабочая директория), SSH-ключи и `~/.terraformrc` в `/root`, делит
-кэш провайдеров на хосте и пробрасывает переменные `YC_*`:
+`/workspace` (рабочая директория), а SSH-ключи, `~/.terraformrc` и кэш
+провайдеров — по хостовым путям (см. `HOME` ниже), и пробрасывает переменные
+`YC_*`:
 
 ```bash
 export YC_TOKEN="$(yc iam create-token)"
@@ -97,9 +98,9 @@ export YC_ZONE="ru-central1-a"
 # инициализация (скачивает провайдера — один раз)
 docker run --rm -i \
   -v "$(pwd)":/workspace \
-  -v "$HOME/.ssh":/root/.ssh:ro \
-  -v "$HOME/.terraformrc":/root/.terraformrc:ro \
-  -v "$HOME/.cache/terraform":/root/.cache/terraform \
+  -v "$HOME/.ssh":"$HOME/.ssh":ro \
+  -v "$HOME/.terraformrc":"$HOME/.terraformrc":ro \
+  -v "$HOME/.cache/terraform":"$HOME/.cache/terraform" \
   -e HOME="$HOME" \
   -e YC_TOKEN -e YC_CLOUD_ID -e YC_FOLDER_ID -e YC_ZONE \
   -w /workspace \
@@ -109,9 +110,9 @@ docker run --rm -i \
 # план — что будет создано
 docker run --rm -i \
   -v "$(pwd)":/workspace \
-  -v "$HOME/.ssh":/root/.ssh:ro \
-  -v "$HOME/.terraformrc":/root/.terraformrc:ro \
-  -v "$HOME/.cache/terraform":/root/.cache/terraform \
+  -v "$HOME/.ssh":"$HOME/.ssh":ro \
+  -v "$HOME/.terraformrc":"$HOME/.terraformrc":ro \
+  -v "$HOME/.cache/terraform":"$HOME/.cache/terraform" \
   -e HOME="$HOME" \
   -e YC_TOKEN -e YC_CLOUD_ID -e YC_FOLDER_ID -e YC_ZONE \
   -w /workspace \
@@ -121,9 +122,9 @@ docker run --rm -i \
 # применение — создаёт ВМ, сеть и inventory/generated.yml
 docker run --rm -i \
   -v "$(pwd)":/workspace \
-  -v "$HOME/.ssh":/root/.ssh:ro \
-  -v "$HOME/.terraformrc":/root/.terraformrc:ro \
-  -v "$HOME/.cache/terraform":/root/.cache/terraform \
+  -v "$HOME/.ssh":"$HOME/.ssh":ro \
+  -v "$HOME/.terraformrc":"$HOME/.terraformrc":ro \
+  -v "$HOME/.cache/terraform":"$HOME/.cache/terraform" \
   -e HOME="$HOME" \
   -e YC_TOKEN -e YC_CLOUD_ID -e YC_FOLDER_ID -e YC_ZONE \
   -w /workspace \
@@ -133,10 +134,12 @@ docker run --rm -i \
 
 Замечания:
 
-- `-e HOME="$HOME"` передаёт домашний каталог хоста: без него внутри образа
-  `HOME=/root`, и в сгенерированном `inventory/generated.yml` путь к ключу
-  получится `/root/.ssh/id_ed25519`, недоступный ни на хосте, ни в
-  Ansible-контейнере (шаг 2 упадёт с `no such identity: /root/.ssh/id_ed25519:
+- `-e HOME="$HOME"` передаёт домашний каталог хоста, и вольюмы монтируются по
+  **тем же хостовым путям** (`"$HOME/.ssh"`, `"$HOME/.terraformrc"`,
+  `"$HOME/.cache/terraform"`): без этого внутри образа `HOME=/root`, ключи лежали
+  бы в `/root/.ssh`, и в сгенерированном `inventory/generated.yml` путь к ключу
+  получился бы `/root/.ssh/id_ed25519`, недоступный ни на хосте, ни в
+  Ansible-контейнере (шаг 2 упал бы с `no such identity: /root/.ssh/id_ed25519:
   Permission denied`).
 - `--rm -i` — контейнер удаляется после завершения; `-i` держит stdin открытым,
   поэтому confirm-промпт `apply` работает.
@@ -153,9 +156,9 @@ docker run --rm -i \
 tf() {
   docker run --rm -i \
     -v "$PWD":/workspace \
-    -v "$HOME/.ssh":/root/.ssh:ro \
-    -v "$HOME/.terraformrc":/root/.terraformrc:ro \
-    -v "$HOME/.cache/terraform":/root/.cache/terraform \
+    -v "$HOME/.ssh":"$HOME/.ssh":ro \
+    -v "$HOME/.terraformrc":"$HOME/.terraformrc":ro \
+    -v "$HOME/.cache/terraform":"$HOME/.cache/terraform" \
     -e HOME="$HOME" \
     -e YC_TOKEN -e YC_CLOUD_ID -e YC_FOLDER_ID -e YC_ZONE \
     -w /workspace \

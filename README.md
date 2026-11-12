@@ -46,15 +46,15 @@ make smoke INVENTORY=inventory/generated.yml
 Если Terraform не установлен на машине, достаточно Docker — конфигурация
 выполняется внутри образа `hashicorp/terraform:1.9.8`. Следующая команда
 запускается из корня репозитория: она монтирует репозиторий в `/workspace`
-(рабочая директория), SSH-ключи и `~/.terraformrc` — в `/root`, шарит кэш
-провайдеров на хосте и пробрасывает переменные `YC_*`:
+(рабочая директория), SSH-ключи, `~/.terraformrc` и кэш провайдеров — по
+хостовым путям, и пробрасывает переменные `YC_*`:
 
 ```bash
 docker run --rm -i \
   -v "$(pwd)":/workspace \
-  -v "$HOME/.ssh":/root/.ssh:ro \
-  -v "$HOME/.terraformrc":/root/.terraformrc:ro \
-  -v "$HOME/.cache/terraform":/root/.cache/terraform \
+  -v "$HOME/.ssh":"$HOME/.ssh":ro \
+  -v "$HOME/.terraformrc":"$HOME/.terraformrc":ro \
+  -v "$HOME/.cache/terraform":"$HOME/.cache/terraform" \
   -e HOME="$HOME" \
   -e YC_TOKEN -e YC_CLOUD_ID -e YC_FOLDER_ID -e YC_ZONE \
   -w /workspace \
@@ -69,9 +69,9 @@ docker run --rm -i \
 tf() {
   docker run --rm -i \
     -v "$PWD":/workspace \
-    -v "$HOME/.ssh":/root/.ssh:ro \
-    -v "$HOME/.terraformrc":/root/.terraformrc:ro \
-    -v "$HOME/.cache/terraform":/root/.cache/terraform \
+    -v "$HOME/.ssh":"$HOME/.ssh":ro \
+    -v "$HOME/.terraformrc":"$HOME/.terraformrc":ro \
+    -v "$HOME/.cache/terraform":"$HOME/.cache/terraform" \
     -e HOME="$HOME" \
     -e YC_TOKEN -e YC_CLOUD_ID -e YC_FOLDER_ID -e YC_ZONE \
     -w /workspace \
@@ -86,8 +86,10 @@ tf -chdir=terraform destroy
 
 Замечания:
 
-- `HOME` передаётся явно (`-e HOME="$HOME"`): иначе внутри образа `HOME=/root`,
-  и в сгенерированном `inventory/generated.yml` путь к ключу получится
+- `HOME` передаётся явно (`-e HOME="$HOME"`), и вольюмы монтируются по тем же
+  хостовым путям (`"$HOME/.ssh"`, `"$HOME/.terraformrc"`,
+  `"$HOME/.cache/terraform"`): иначе внутри образа `HOME=/root`, и в
+  сгенерированном `inventory/generated.yml` путь к ключу получится
   `/root/.ssh/id_ed25519` — невалидный ни для хоста, ни для Ansible-контейнера.
 
 - `--rm -i` — контейнер удаляется после завершения; `-i` держит stdin открытым,
