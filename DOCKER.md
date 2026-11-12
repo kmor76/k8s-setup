@@ -1,0 +1,378 @@
+# Работа с k8s-setup через Docker
+
+Все инструменты — [Terraform](https://www.terraform.io/), [Ansible](https://docs.ansible.com/) —
+запускаются внутри Docker-образов, поэтому **на хосте ничего кроме Docker не требуется**.
+Гайд охватывает полный цикл:
+
+1. запуск Terraform в Docker (создание ВМ в Yandex Cloud);
+2. запуск плейбука установки k3s в Docker;
+3. запуск плейбука получения kubeconfig в Docker;
+4. запуск плейбука установки ArgoCD в Docker.
+
+Все команды выполняются **из корня репозитория**.
+
+## Предварительные требования
+
+Требования к машине, с которой запускается установка (control node):
+
+| Требование | Детали |
+|---|---|
+| [Docker](https://docs.docker.com/engine/install/) | любой поддерживаемый вариант (Docker Engine, Docker Desktop); версия не принципиальна |
+| Terraform / Ansible | **не нужны** — запускаются в образах `hashicorp/terraform:1.9.8` и `willhallonline/ansible:latest` (образы скачиваются автоматически при первом запуске) |
+| Yandex Cloud CLI (`yc`) | нужен только для получения OAuth-токена; если его нет — принимательский токен кластера Yandex Cloud (получается по инструкции Yandex) можно подставить в `YC_TOKEN` вручную |
+| SSH-ключи | пара `~/.ssh/id_ed25519(.pub)` по умолчанию; публичный ключ Terraform ставит на ВМ, приватный использует Ansible для подключения, а ArgoCD — для доступа к Git-репозиторию `git@gitflic.ru` |
+| `~/.terraformrc` | конфигурация с зеркалом провайдера `yandex-cloud/yandex`; без неё `terraform init` в контейнере не найдёт провайдера. Монтируется в контейнер в `/root/.terraformrc` |
+| Доступ к Git-репозиторию по SSH | приватный ключ должен иметь доступ к репозиторию `argocd_repo_url` (по умолчанию `git@gitflic.ru:kmor76/k8s-setup.git`) |
+
+### Переменные окружения (для Terraform)
+
+Переменные `YC_*` **не персистентны** — экспортируйте их перед каждым вызовом
+Terraform:
+
+```bash
+export YC_TOKEN="$(yc iam create-token)"
+export YC_CLOUD_ID="$(yc config get cloud-id)"
+export YC_FOLDER_ID="$(yc config get folder-id)"
+export YC_ZONE="ru-central1-a"
+```
+
+### Переменные конфигурации
+
+Два файла отвечают за настройку развёртывания:
+
+**1. `terraform/terraform.tfvars`** — параметры инфраструктуры. Скопируйте пример
+и отредактируйте:
+
+```bash
+cp terraform/terraform.tfvars.example terraform/terraform.tfvars
+$EDITOR terraform/terraform.tfvars
+```
+
+Ключевые переменные:
+
+| Переменная | Значение по умолчанию | Описание |
+|---|---|---|
+| `zone` | `ru-central1-a` | зона размещения ВМ |
+| `cluster_name` | `k3s` | префикс имён ресурсов |
+| `agent_count` | `2` | число worker-узлов |
+| `ssh_user` | `deploy` | Linux-пользователь на ВМ |
+| `ssh_public_key_path` / `ssh_private_key_path` | `~/.ssh/id_ed25519.pub` / `~/.ssh/id_ed25519` | пути к SSH-ключам |
+| `vm_cores`, `vm_memory`, `disk_size_gb`, `disk_type` | `2`, `4`, `50`, `network-hdd` | размеры ВМ |
+| `server_preemptible`, `agent_preemptible` | `true` | прерываемые ВМ (дешевле, но облако может их остановить) |
+| `use_static_public_ips` | `false` | статические публичные IP (расходуют отдельную квоту) |
+| `argocd_admin_password` | `""` | пароль администратора ArgoCD; записывается в `inventory/generated.yml`. **Задайте его до шага 4**, иначе плейбук ArgoCD завершится с ошибкой |
+| `allowed_ssh_cidrs`, `allowed_api_cidrs`, `allowed_nodeport_cidrs` | `["0.0.0.0/0"]` | CIDR для SSH, k3s API и NodePort (для безопасности стоит ограничить) |
+
+**2. `inventory/sample.yml`** — единый источник общих переменных Ansible.
+Terraform читает его и генерирует `inventory/generated.yml`, переопределяя только
+адреса, пользователя, путь к ключу и пароль ArgoCD. Здесь настраиваются:
+
+| Переменная | Значение по умолчанию | Описание |
+|---|---|---|
+| `k3s_version` | `v1.37.2+k3s1` | версия k3s |
+| `cni`, `ingress_*_nodeport` | `calico`, `30080`/`30443` | CNI и NodePort ingress-nginx |
+| `argocd_namespace`, `argocd_version`, `argocd_server_nodeport` | `argocd`, `v3.6.1`, `30090` | настройки ArgoCD |
+| `argocd_repo_url`, `argocd_repo_known_hosts_host` | `git@gitflic.ru:kmor76/k8s-setup.git`, `gitflic.ru` | Git-репозиторий для демо-приложения |
+| `argocd_app_name`, `argocd_app_path`, `argocd_app_namespace` | `demo`, `argocd/apps/demo`, `demo` | демо-Application |
+| `fetch_kubeconfig` | `true` | доставлять kubeconfig на control node (см. шаг 3) |
+
+## Шаг 1. Запуск Terraform в Docker
+
+Контейнер запускается из корня репозитория. Он монтирует репозиторий в
+`/workspace` (рабочая директория), SSH-ключи и `~/.terraformrc` в `/root`, делит
+кэш провайдеров на хосте и пробрасывает переменные `YC_*`:
+
+```bash
+export YC_TOKEN="$(yc iam create-token)"
+export YC_CLOUD_ID="$(yc config get cloud-id)"
+export YC_FOLDER_ID="$(yc config get folder-id)"
+export YC_ZONE="ru-central1-a"
+
+# инициализация (скачивает провайдера — один раз)
+docker run --rm -i \
+  -v "$(pwd)":/workspace \
+  -v "$HOME/.ssh":/root/.ssh:ro \
+  -v "$HOME/.terraformrc":/root/.terraformrc:ro \
+  -v "$HOME/.cache/terraform":/root/.cache/terraform \
+  -e YC_TOKEN -e YC_CLOUD_ID -e YC_FOLDER_ID -e YC_ZONE \
+  -w /workspace \
+  hashicorp/terraform:1.9.8 \
+  -chdir=terraform init
+
+# план — что будет создано
+docker run --rm -i \
+  -v "$(pwd)":/workspace \
+  -v "$HOME/.ssh":/root/.ssh:ro \
+  -v "$HOME/.terraformrc":/root/.terraformrc:ro \
+  -v "$HOME/.cache/terraform":/root/.cache/terraform \
+  -e YC_TOKEN -e YC_CLOUD_ID -e YC_FOLDER_ID -e YC_ZONE \
+  -w /workspace \
+  hashicorp/terraform:1.9.8 \
+  -chdir=terraform plan
+
+# применение — создаёт ВМ, сеть и inventory/generated.yml
+docker run --rm -i \
+  -v "$(pwd)":/workspace \
+  -v "$HOME/.ssh":/root/.ssh:ro \
+  -v "$HOME/.terraformrc":/root/.terraformrc:ro \
+  -v "$HOME/.cache/terraform":/root/.cache/terraform \
+  -e YC_TOKEN -e YC_CLOUD_ID -e YC_FOLDER_ID -e YC_ZONE \
+  -w /workspace \
+  hashicorp/terraform:1.9.8 \
+  -chdir=terraform apply
+```
+
+Замечания:
+
+- `--rm -i` — контейнер удаляется после завершения; `-i` держит stdin открытым,
+  поэтому confirm-промпт `apply` работает.
+- Кэш провайдеров лежит на хосте в `~/.cache/terraform` — повторный `init` ничего
+  не скачивает.
+- В контейнер смонтирован только репозиторий, поэтому файл плана сохраняйте
+  внутри смонтированной папки, например `-out=terraform/plan.tfplan`.
+- `terraform.tfvars` и state исключены из git (см. `.gitignore`).
+
+Чтобы не повторять длинный `docker run`, определите shell-функцию и используйте
+её как обычный `terraform`:
+
+```bash
+tf() {
+  docker run --rm -i \
+    -v "$PWD":/workspace \
+    -v "$HOME/.ssh":/root/.ssh:ro \
+    -v "$HOME/.terraformrc":/root/.terraformrc:ro \
+    -v "$HOME/.cache/terraform":/root/.cache/terraform \
+    -e YC_TOKEN -e YC_CLOUD_ID -e YC_FOLDER_ID -e YC_ZONE \
+    -w /workspace \
+    hashicorp/terraform:1.9.8 "$@"
+}
+
+tf -chdir=terraform init
+tf -chdir=terraform plan
+tf -chdir=terraform apply
+```
+
+То же самое делают скрипт `scripts/tf-docker.sh` и Makefile с флагом `TF_DOCKER=1`:
+
+```bash
+make tf-plan  TF_DOCKER=1
+make tf-apply TF_DOCKER=1
+```
+
+**После успешного `apply`:**
+- создан инвентарь `inventory/generated.yml` (сервер `cp1`, агенты `w1`, `w2`;
+  переменные общего назначения взяты из `inventory/sample.yml`);
+- публичные адреса ВМ можно посмотреть:
+
+```bash
+tf -chdir=terraform output
+# или
+make tf-output TF_DOCKER=1
+```
+
+Запишите публичный IP сервера `cp1` — он понадобится на шаге 3.
+
+## Шаг 2. Запуск плейбука установки k3s в Docker
+
+После создания ВМ разверните кластер. Команда запускается из корня репозитория:
+она монтирует репозиторий и SSH-ключи (по тому же абсолютному пути, что записан
+в `inventory/generated.yml`), принудительно подключает `ansible.cfg` и перед
+запуском доустанавливает `netaddr` (нужен фильтру `ansible.utils.ipwrap`):
+
+```bash
+docker run --rm -it \
+  -w "$(pwd)" \
+  -v "$(pwd)":"$(pwd)" \
+  -v "$HOME/.ssh/":"$HOME/.ssh/" \
+  -e ANSIBLE_CONFIG="$(pwd)/ansible.cfg" \
+  willhallonline/ansible:latest \
+  sh -c "pip install --break-system-packages --quiet netaddr && ansible-playbook playbooks/site.yml -i inventory/generated.yml"
+```
+
+Плейбук `site.yml` последовательно выполняет: подготовку ОС (`prereq`), установку
+k3s server и agents, Calico, ingress-nginx, local-path и smoke-тест кластера.
+
+Замечания:
+
+- Пользователь `deploy`, создаваемый Terraform, имеет passwordless sudo, поэтому
+  на запрос `BECOME password:` достаточно нажать Enter.
+- В неинтерактивных сценариях (CI) используйте `-i` вместо `-it` и направьте
+  stdin в `/dev/null`:
+
+  ```bash
+  docker run --rm -i \
+    -w "$(pwd)" \
+    -v "$(pwd)":"$(pwd)" \
+    -v "$HOME/.ssh/":"$HOME/.ssh/" \
+    -e ANSIBLE_CONFIG="$(pwd)/ansible.cfg" \
+    willhallonline/ansible:latest \
+    sh -c "pip install --break-system-packages --quiet netaddr && ansible-playbook playbooks/site.yml -i inventory/generated.yml" < /dev/null
+  ```
+
+- `--break-system-packages` нужен из-за PEP 668 в образе; `netaddr` — небольшой
+  pure-Python пакет и ставится за секунды.
+- `-v "$HOME/.ssh/":"$HOME/.ssh/"` пробрасывает ключи по абсолютному пути —
+  именно его `inventory/generated.yml` хранит в `ansible_ssh_private_key_file`.
+- `ANSIBLE_CONFIG` задан явно: смонтированный каталог считается world-writable,
+  и без этого Ansible проигнорировал бы `ansible.cfg`.
+
+Альтернативы длинной команды — скрипт `scripts/ansible-docker.sh` и Makefile с
+флагом `ANSIBLE_DOCKER=1`:
+
+```bash
+make deps  ANSIBLE_DOCKER=1                                   # коллекции + netaddr в ./.ansible-deps
+make deploy ANSIBLE_DOCKER=1 INVENTORY=inventory/generated.yml
+make smoke  ANSIBLE_DOCKER=1 INVENTORY=inventory/generated.yml
+```
+
+Проверка кластера (smoke-тест) включена в `site.yml`; отдельно её можно запустить
+плейбуком `smoke.yml` (часть команд выше — третья строка).
+
+## Шаг 3. Запуск плейбука получения kubeconfig в Docker
+
+В образе `willhallonline/ansible` нет `kubectl`, а роль `k3s_server` доставляет
+kubeconfig только если на control node установлен `kubectl`. Поэтому получение
+kubeconfig выполняется специальным запуском:
+
+- контейнер запускается от root (`-u 0`) — kubectl ставится через `apk`
+  (musl-сборка для Alpine; официальный бинарник под glibc на Alpine не работает);
+- каталог `~/.kube` смонтирован в `~/.kube` хоста → `/root/.kube` при `-u 0`,
+  поэтому результат оказывается на хосте;
+- тег `kubeconfig` ограничивает выполнение блоком доставки в роли `k3s_server`;
+- `-e api_endpoint=<публичный IP cp1>` подставляет публичный адрес в `server:`
+  kubeconfig (по умолчанию в инвентаре — приватный `10.0.0.x`, недоступный с
+  хоста; публичный IP добавлен в `tls-san` ВМ, поэтому сертификат k3s его
+  принимает);
+- `chown` в конце возвращает владельца файлов пользователю хоста (иначе файлы
+  `0600` от root будут недоступны).
+
+```bash
+docker run --rm -it -u 0 \
+  -w "$(pwd)" \
+  -v "$(pwd)":"$(pwd)" \
+  -v "$HOME/.ssh/":"$HOME/.ssh/" \
+  -v "$HOME/.kube":/root/.kube \
+  -e ANSIBLE_CONFIG="$(pwd)/ansible.cfg" \
+  willhallonline/ansible:latest \
+  sh -c "apk add --no-cache kubectl >/dev/null && pip install --break-system-packages --quiet netaddr && \
+    ansible-playbook playbooks/site.yml -i inventory/generated.yml --tags kubeconfig \
+    -e fetch_kubeconfig=true -e api_endpoint=84.201.133.60 && \
+    chown -R 1000:1000 /root/.kube"
+```
+
+Замените `84.201.133.60` на актуальный публичный IP сервера `cp1` (см. `terraform output`).
+
+После завершения kubeconfig доступен на хосте обычному `kubectl` (контекст
+`k3s-ansible`):
+
+```bash
+kubectl --context k3s-ansible get nodes
+```
+
+Когда шаг нужен:
+
+- всегда при новом развёртывании через Docker (обычный deploy на шаге 2 тихо
+  пропускает fetch, так как в контейнере нет `kubectl`);
+- для переподключения к пересозданной инфраструктуре;
+- переменная `fetch_kubeconfig` по умолчанию равна `true` (см. `inventory/sample.yml`),
+  поэтому `-e fetch_kubeconfig=true` в команде — для явности; при `fetch_kubeconfig=false`
+  доставка будет пропущена.
+
+## Шаг 4. Запуск плейбука установки ArgoCD в Docker
+
+Установка ArgoCD выполняется отдельным плейбуком после того, как кластер k3s
+поднят (шаг 2) и к нему есть доступ:
+
+```bash
+docker run --rm -it \
+  -w "$(pwd)" \
+  -v "$(pwd)":"$(pwd)" \
+  -v "$HOME/.ssh/":"$HOME/.ssh/" \
+  -e ANSIBLE_CONFIG="$(pwd)/ansible.cfg" \
+  willhallonline/ansible:latest \
+  sh -c "pip install --break-system-packages --quiet netaddr && ansible-playbook playbooks/argocd.yml -i inventory/generated.yml"
+```
+
+Предусловия:
+
+- **`argocd_admin_password`**: плейбук падает, если пароль пуст. Задайте его в
+  `terraform/terraform.tfvars` до `terraform apply` (тогда он попадёт в
+  `inventory/generated.yml`) либо передайте прямо при запуске:
+
+  ```bash
+  ... sh -c "pip install --break-system-packages --quiet netaddr && \
+    ansible-playbook playbooks/argocd.yml -i inventory/generated.yml \
+    -e argocd_admin_password='ваш-пароль'"
+  ```
+
+- **SSH-доступ к репозиторию**: приватный ключ (`~/.ssh/id_ed25519`) должен
+  иметь доступ к `git@gitflic.ru` — ArgoCD клонирует по нему
+  `argocd_repo_url`. Плейбук сам проверяет хост через `ssh-keyscan`.
+- **Порт NodePort `30090`** открыт: security group открывает его автоматически
+  (из значений `inventory/sample.yml`).
+
+Что делает плейбук:
+
+- применяет вендоренный манифест ArgoCD **v3.6.1**;
+- переводит сервис `argocd-server` в NodePort и включает `server.insecure` (UI по
+  HTTP, без TLS-редиректа);
+- задаёт пароль администратора (bcrypt-хеш в Secret `argocd-secret`);
+- регистрирует Git-репозиторий (`argocd-repo-creds`, known_hosts) и создаёт
+  демо-Application `demo`, который разворачивает `argocd/apps/demo` (nginx);
+- ждёт статуса Application `Synced/Healthy`.
+
+Альтернатива — Makefile:
+
+```bash
+make argocd ANSIBLE_DOCKER=1 INVENTORY=inventory/generated.yml BECOME_ARGS=
+```
+
+Проверка результата:
+
+```bash
+# UI — логин admin, пароль из argocd_admin_password
+# http://<любой-node-ip>:30090
+
+kubectl --context k3s-ansible -n argocd get app demo
+#           SYNC STATUS   HEALTH STATUS
+# demo      Synced        Healthy
+```
+
+> Если демо-приложение ещё не в ветке по умолчанию репозитория
+> `argocd_repo_url`, укажите целевую ревизию:
+> `-e argocd_app_target_revision=<ветка-or-коммит>`. По умолчанию используется
+> `HEAD` ветки по умолчанию.
+
+## Полный цикл одной командой и сворачивание
+
+Для удобства все шаги можно выполнить Makefile-цепочкой (каждый шаг ждёт
+завершения предыдущего):
+
+```bash
+make tf-apply TF_DOCKER=1                                          # шаг 1
+make deploy ANSIBLE_DOCKER=1 INVENTORY=inventory/generated.yml     # шаг 2
+# шаг 3 — команда из раздела «Получение kubeconfig» (нужен публичный IP)
+make argocd ANSIBLE_DOCKER=1 INVENTORY=inventory/generated.yml BECOME_ARGS=   # шаг 4
+```
+
+Сворачивание инфраструктуры — из Docker, тем же способом, что и apply:
+
+```bash
+# через shell-функцию tf() из шага 1 или напрямую:
+tf -chdir=terraform destroy -auto-approve
+# либо
+make tf-destroy TF_DOCKER=1 TF_ARGS=-auto-approve
+```
+
+Это удалит все 7 ресурсов (3 ВМ, VPC, subnet, security group; `inventory/generated.yml`
+останется на диске — удалите его при необходимости вручную).
+
+## Сводка: образы и обёртки
+
+| Инструмент | Образ | Скрипт | Makefile |
+|---|---|---|---|
+| Terraform | `hashicorp/terraform:1.9.8` | `scripts/tf-docker.sh` | `make tf-* TF_DOCKER=1` |
+| Ansible | `willhallonline/ansible:latest` | `scripts/ansible-docker.sh` | `make deploy/smoke/argocd ANSIBLE_DOCKER=1` |
+
+Подробности конфигурации Terraform — в `terraform/README.md`, полное описание
+плейбуков и ролей — в `README.md`.
