@@ -119,13 +119,13 @@ variable "disk_type" {
 variable "server_preemptible" {
   description = "Make the control-plane VM preemptible. Not recommended for stable clusters."
   type        = bool
-  default     = true
+  default     = false
 }
 
 variable "agent_preemptible" {
   description = "Make agent VMs preemptible."
   type        = bool
-  default     = true
+  default     = false
 }
 
 variable "use_static_public_ips" {
