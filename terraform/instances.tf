@@ -38,6 +38,9 @@ resource "yandex_compute_instance" "node" {
   metadata = {
     user-data = <<-EOT
       #cloud-config
+      datasource:
+        Ec2:
+          strict_id: false
       users:
         - name: ${var.ssh_user}
           groups: [sudo]
