@@ -28,8 +28,8 @@ disk_type        = "network-hdd"
 
 # Preemptible VMs are cheaper but can be stopped by the cloud at short notice.
 # For a stable control plane set server_preemptible = false.
-server_preemptible = false
-agent_preemptible  = false
+server_preemptible = true
+agent_preemptible  = true
 
 # Static addresses are more stable than dynamic ones: without them the
 # ephemeral public IP can be reassigned and a node becomes unreachable via the
