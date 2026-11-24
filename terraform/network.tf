@@ -17,6 +17,11 @@ resource "yandex_vpc_address" "node" {
   name        = "${var.cluster_name}-${each.key}-ip"
   description = "Static public IP for ${var.cluster_name}-${each.key}"
 
+  # Keep reserved static addresses from being deleted by `terraform destroy`,
+  # so the cluster IPs do not quietly change on teardown/recreate. Unset this
+  # (or remove the address) explicitly when you want to release the IP.
+  deletion_protection = true
+
   external_ipv4_address {
     zone_id = var.zone
   }

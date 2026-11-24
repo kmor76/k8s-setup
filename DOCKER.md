@@ -65,7 +65,7 @@ $EDITOR terraform/terraform.tfvars
 | `ssh_public_key_path` / `ssh_private_key_path` | `~/.ssh/id_ed25519.pub` / `~/.ssh/id_ed25519` | пути к SSH-ключам |
 | `vm_cores`, `vm_memory`, `disk_size_gb`, `disk_type` | `2`, `4`, `50`, `network-hdd` | размеры ВМ |
 | `server_preemptible`, `agent_preemptible` | `true` | прерываемые ВМ (дешевле, но облако может их остановить) |
-| `use_static_public_ips` | `false` | статические публичные IP (расходуют отдельную квоту) |
+| `use_static_public_ips` | `true` | статические публичные IP по умолчанию: зарезервированный адрес переживает перезапуск/пересоздание ВМ (динамический IP может «утечь», и узел станет недоступен по старому адресу). Расходует квоту `vpc.externalStaticAddresses.count`; с `deletion_protection` переживает `terraform destroy` |
 | `argocd_admin_password` | `""` | пароль администратора ArgoCD; записывается в `inventory/generated.yml`. **Задайте его до шага 4**, иначе плейбук ArgoCD завершится с ошибкой |
 | `allowed_ssh_cidrs`, `allowed_api_cidrs`, `allowed_nodeport_cidrs` | `["0.0.0.0/0"]` | CIDR для SSH, k3s API и NodePort (для безопасности стоит ограничить) |
 

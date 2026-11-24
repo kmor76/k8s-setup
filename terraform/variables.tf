@@ -129,9 +129,9 @@ variable "agent_preemptible" {
 }
 
 variable "use_static_public_ips" {
-  description = "Reserve static public IP addresses so the generated inventory stays valid."
+  description = "Reserve static public IP addresses so the generated inventory stays valid even after VM restarts."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "argocd_admin_password" {
