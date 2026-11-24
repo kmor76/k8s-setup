@@ -11,8 +11,12 @@ repository root:
 - a generated Ansible inventory at `../inventory/generated.yml`.
 
 The VMs use Ubuntu 24.04 LTS, `standard-v3`, 2 vCPU, 4 GB RAM and a 50 GB HDD
-by default. All values are configurable. Dynamic public IPs are used by
-default because static addresses consume a separate folder quota.
+by default. All values are configurable. Public IPs are **static** by default:
+a reserved address stays valid across VM restarts, so the generated inventory
+and any Address-based references keep working (dynamic IPs can be reassigned,
+making a node unreachable via its old address). Static addresses consume the
+`vpc.externalStaticAddresses.count` folder quota and, with `deletion_protection`,
+survive `terraform destroy`.
 
 ## Requirements
 
@@ -169,7 +173,7 @@ make deploy INVENTORY=inventory/generated.yml BECOME_ARGS=
 | `disk_type` | `network-hdd` | Boot disk type |
 | `server_preemptible` | `true` | Preemptible control plane |
 | `agent_preemptible` | `true` | Preemptible agents |
-| `use_static_public_ips` | `false` | Reserve static public IPs |
+| `use_static_public_ips` | `true` | Reserve static public IPs (default; keeps IPs across VM restarts) |
 | `argocd_admin_password` | `""` | ArgoCD admin password written to the generated inventory |
 | `allowed_ssh_cidrs` | `["0.0.0.0/0"]` | CIDRs allowed to use SSH |
 | `allowed_api_cidrs` | `["0.0.0.0/0"]` | CIDRs allowed to use the k3s API |
@@ -230,11 +234,12 @@ agent_preemptible  = true
 - By default SSH, the k3s API and NodePorts are open to `0.0.0.0/0`. Restrict
   `allowed_ssh_cidrs`, `allowed_api_cidrs` and `allowed_nodeport_cidrs` for a
   production setup.
-- Static public IPs are reserved while the VMs exist and consume the
-  `vpc.externalStaticAddresses.count` quota. Set
-  `use_static_public_ips = true` if your folder has enough quota and you want
-  addresses that survive VM recreation; otherwise the generated inventory is
-  refreshed by `terraform apply`.
+- Static public IPs are reserved by default and consume the
+  `vpc.externalStaticAddresses.count` quota. Because they have
+  `deletion_protection`, they survive `terraform destroy` — release an address
+  explicitly by unsetting the flag or removing the resource. Set
+  `use_static_public_ips = false` to fall back to dynamic IPs (then the
+  inventory is refreshed on each `terraform apply`).
 - Terraform state is stored locally in `terraform.tfstate` and is ignored by
   git. For team use or CI, configure a remote backend (for example, Yandex
   Object Storage) before the first `apply`.
