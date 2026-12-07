@@ -14,6 +14,22 @@ export YC_FOLDER_ID="$(yc config get folder-id)"
 
 2. Терраформ apply
 
+При первом запуске: 
+скопировать terraform/.terraformrc.example в $HOME/.terraformrc
+и запустить init
+docker run --rm -i \
+  -v "$(pwd)":/workspace \
+  -v "$HOME/.ssh":"$HOME/.ssh":ro \
+  -v "$HOME/.terraformrc":"$HOME/.terraformrc":ro \
+  -v "$HOME/.cache/terraform":"$HOME/.cache/terraform" \
+  -e HOME="$HOME" \
+  -e YC_TOKEN -e YC_CLOUD_ID -e YC_FOLDER_ID -e YC_ZONE \
+  -w /workspace \
+  hashicorp/terraform:1.9.8 \
+  -chdir=terraform init
+
+
+
 docker run --rm -i \
   -v "$(pwd)":/workspace \
   -v "$HOME/.ssh":"$HOME/.ssh":ro \
