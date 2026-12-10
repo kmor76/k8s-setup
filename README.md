@@ -81,6 +81,9 @@ wsl -d Ubuntu
 ANSIBLE_CONFIG=./ansible.cfg ANSIBLE_HOST_KEY_CHECKING=False make deploy INVENTORY=inventory/generated.yml
 
 ANSIBLE_CONFIG=./ansible.cfg ANSIBLE_HOST_KEY_CHECKING=False make smoke INVENTORY=inventory/generated.yml
+
+# Для установки Argo CD использовать следующую команду, предварительно указав токен, юзера и пароль Argo в generated.yml
+ANSIBLE_CONFIG=./ansible.cfg ANSIBLE_HOST_KEY_CHECKING=False make argocd INVENTORY=inventory/generated.yml BECOME_ARGS=
 ```
 
 
