@@ -72,8 +72,9 @@ k3s_cluster:
     argocd_admin_password: ""
     # Repository that ArgoCD reads (demo Application); the SSH key installed
     # on the VMs is placed into the cluster as a repository credential.
-    argocd_repo_url: git@gitflic.ru:kmor76/k8s-setup.git
-    argocd_repo_known_hosts_host: gitflic.ru
+    argocd_repo_url: https://gitflic.ru/project/kmor76/k8s-setup.git
+    argocd_repo_username: andriano
+    argocd_repo_password: ""
     argocd_app_name: demo
     argocd_app_path: argocd/apps/demo
     argocd_app_namespace: demo

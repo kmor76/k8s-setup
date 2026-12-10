@@ -21,7 +21,7 @@
 - [Безопасность](#безопасность)
 - [Лицензия](#лицензия)
 
-При развёртывании инфраструктуры могут возникать пробелмы и вопросы, для их решения [прочитайте FAQ](/docs/ru/faq.md).
+При развёртывании инфраструктуры могут возникать проблемы и вопросы, для их решения [прочитайте FAQ](/docs/ru/faq.md).
 
 ## Что разворачивается
 
@@ -58,6 +58,31 @@ make tf-apply
 make deploy INVENTORY=inventory/generated.yml
 make smoke INVENTORY=inventory/generated.yml
 ```
+Или в Power Shell с использованием WSL
+```bash
+yc init 
+
+$Env:YC_TOKEN=$(yc iam create-token --impersonate-service-account-id <service_account_id>)
+$Env:YC_CLOUD_ID=$(yc config get cloud-id)
+$Env:YC_FOLDER_ID=$(yc config get folder-id)
+
+make tf-init
+make tf-plan
+make tf-apply
+
+mkdir -p ~/.ssh
+cp /mnt/c/Users/$USER/.ssh/id_ed25519 ~/.ssh/
+chmod 600 ~/.ssh/id_ed25519
+
+sed -i -E "s|C:[^\"]*id_ed25519|/home/$USER/.ssh/id_ed25519|" inventory/generated.yml
+
+wsl -d Ubuntu
+
+ANSIBLE_CONFIG=./ansible.cfg ANSIBLE_HOST_KEY_CHECKING=False make deploy INVENTORY=inventory/generated.yml
+
+ANSIBLE_CONFIG=./ansible.cfg ANSIBLE_HOST_KEY_CHECKING=False make smoke INVENTORY=inventory/generated.yml
+```
+
 
 Или одной командой: `make up` (apply + deploy).   
 
