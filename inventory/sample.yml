@@ -70,8 +70,8 @@ k3s_cluster:
     argocd_server_nodeport: 30090
     argocd_server_https_nodeport: 30444
     argocd_admin_password: ""
-    # Repository that ArgoCD reads (demo Application); the SSH key installed
-    # on the VMs is placed into the cluster as a repository credential.
+    # Repository that ArgoCD reads (demo Application); the username/password
+    # are placed into the cluster as an HTTPS repository credential.
     argocd_repo_url: https://gitflic.ru/project/kmor76/k8s-setup.git
     argocd_repo_username: andriano
     argocd_repo_password: ""

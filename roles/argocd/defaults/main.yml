@@ -16,14 +16,12 @@ argocd_server_https_nodeport: 30444
 # argocd-secret and is never stored by the playbook.
 argocd_admin_password: ""
 
-# Git repository that ArgoCD reads (the demo Application uses it). The
-# private SSH key is installed into the cluster as a repository Secret. The
-# path defaults to the key Ansible itself uses (absolute in the generated
-# inventory, so it also works from the Docker runner where the key is
-# mounted at that path).
-argocd_repo_url: git@gitflic.ru:kmor76/k8s-setup.git
-argocd_repo_ssh_key_path: "{{ ansible_ssh_private_key_file | default('~/.ssh/id_ed25519') }}"
-argocd_repo_known_hosts_host: gitflic.ru
+# Git repository that ArgoCD reads (the demo Application uses it). Access is
+# over HTTPS: argocd_repo_username and argocd_repo_password must be set in
+# the inventory; they are placed into the cluster as a repository Secret.
+argocd_repo_url: https://gitflic.ru/project/kmor76/k8s-setup.git
+argocd_repo_username: ""
+argocd_repo_password: ""
 
 # Demo Application managed by ArgoCD.
 argocd_app_name: demo

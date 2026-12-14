@@ -73,6 +73,9 @@ make deploy INVENTORY=inventory/generated.yml BECOME_ARGS=
 | `agent_preemptible` | `true` | Preemptible agents |
 | `use_static_public_ips` | `true` | Reserve static public IPs (default; keeps IPs across VM restarts) |
 | `argocd_admin_password` | `""` | ArgoCD admin password written to the generated inventory |
+| `argocd_repo_url` | `https://gitflic.ru/project/kmor76/k8s-setup.git` | Git repository ArgoCD syncs from (HTTPS), written to the generated inventory |
+| `argocd_repo_username` | — (required) | Username for the ArgoCD Git repository, written to the generated inventory |
+| `argocd_repo_password` | — (required) | Password for the ArgoCD Git repository, written to the generated inventory |
 | `allowed_ssh_cidrs` | `["0.0.0.0/0"]` | CIDRs allowed to use SSH |
 | `allowed_api_cidrs` | `["0.0.0.0/0"]` | CIDRs allowed to use the k3s API |
 | `allowed_nodeport_cidrs` | `["0.0.0.0/0"]` | CIDRs allowed to use NodePorts |

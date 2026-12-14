@@ -40,7 +40,7 @@
 (1 control plane + 2 worker), VPC, подсеть, security group и публичные IP.  
 
 
-Ansible не работает в Windows нативно. Используйте WSL, подробнее в [`docs/wsl_guide.md`](/docs/ru/wsl_guide.md).
+Ansible не работает в Windows нативно. Используйте WSL, подробнее в [`docs/ru/wsl_guide.md`](/docs/ru/wsl_guide.md).
 
 Для создаваемых машин нужно сгенерировать ssh ключи. [Подробнее здесь](/docs/ru/wsl_guide.md#ssh-key-generate).
 
@@ -270,7 +270,7 @@ ssh -t deploy@10.0.0.10 kubectl get nodes
 ```
 
 Чтобы получить kubeconfig на control node (нужен локальный `kubectl`), можно
-перезапустить `site.yml` с тегом `kubeconfig` (значение `fetch_kubeconfig` пДоставка kubeconfigо
+перезапустить `site.yml` с тегом `kubeconfig` (значение `fetch_kubeconfig` по
 умолчанию уже `true`):
 
 ```bash
@@ -279,8 +279,9 @@ ansible-playbook playbooks/site.yml -i inventory/generated.yml \
 ```
 
 При запуске Ansible в Docker kubeconfig из контейнера доставляется на хост
-в `~/.kube/config` — см. «Доставка kubeconfig из контейнера на хостовую
-машину» выше. В обоих случаях адрес `server:` в kubeconfig нужно заменить на
+в `~/.kube/config` — см. [«Доставка kubeconfig из контейнера на хостовую
+машину»](/docs/ru/faq.md#доставка-kubeconfig-из-контейнера-на-хостовую-машину)
+в FAQ. В обоих случаях адрес `server:` в kubeconfig нужно заменить на
 публичный IP (по умолчанию в инвентаре приватный IP, недоступный с хоста).
 
 Доступ к приложениям:
@@ -306,10 +307,9 @@ make argocd INVENTORY=inventory/generated.yml BECOME_ARGS=
   (UI по HTTP, без TLS-редиректа);
 - задаёт пароль администратора: bcrypt-хеш кладётся в `argocd-secret`
   (генерируется через `htpasswd` из значения `argocd_admin_password`);
-- регистрирует Git-репозиторий: приватный SSH-ключ
-  (`argocd_repo_ssh_key_path`) помещается в Secret
-  `argocd-repo-creds`, в `argocd-cm` — known_hosts хоста
-  (`argocd_repo_known_hosts_host`);
+- регистрирует Git-репозиторий: логин и пароль
+  (`argocd_repo_username`, `argocd_repo_password`) помещаются в Secret
+  `argocd-repo-creds` для доступа по HTTPS;
 - создаёт демо-Application `demo`, который синхронизирует `argocd/apps/demo`
   (nginx Deployment + Service в namespace `demo`) из этого репозитория и
   ждёт статуса `Synced/Healthy`.
@@ -319,8 +319,9 @@ make argocd INVENTORY=inventory/generated.yml BECOME_ARGS=
 - `argocd_admin_password` в инвентаре — для `inventory/generated.yml`
   задаётся в `terraform.tfvars` (`argocd_admin_password`), иначе плейбук
   завершится с ошибкой;
-- доступ к `git@gitflic.ru` по SSH с используемым ключом (проверяется
-  автоматически — `ssh-keyscan`);
+- доступ к Git-репозиторию по HTTPS: `argocd_repo_username` и
+  `argocd_repo_password` в инвентаре (для `inventory/generated.yml`
+  задаются в `terraform.tfvars`), иначе плейбук завершится с ошибкой;
 - порт NodePort (`argocd_server_nodeport`, по умолчанию `30090`) открыт:
   security group открывает его из значения `inventory/sample.yml`, role
   `prereq` — в UFW/firewalld.
@@ -368,11 +369,11 @@ ansible-playbook playbooks/reset.yml -i inventory/prod.yml \
 
 ```
 ansible.cfg                 настройки Ansible (become_ask_pass, пути)
-docs/terraform_readme.md    инструкция по Terraform
-docs/vendor.md              версии и источники upstream
-docs/wsl_guide              гайд по wsl и созданию ssh-ключей для машин
-docs/docker.md              развёртывание инфраструктуры из Docker
-docs/faq.md                 частые проблемы, вопросы и замечания
+docs/ru/terraform_readme.md инструкция по Terraform
+docs/ru/vendor.md           версии и источники upstream
+docs/ru/wsl_guide.md        гайд по WSL и созданию ssh-ключей для машин
+docs/ru/docker.md           развёртывание инфраструктуры из Docker
+docs/ru/faq.md              частые проблемы, вопросы и замечания
 inventory/sample.yml        пример инвентаря
 inventory/generated.yml     инвентарь, сгенерированный Terraform (не коммитится)
 terraform/                  создание ВМ, сети и inventory в Yandex Cloud
@@ -409,7 +410,8 @@ argocd/apps/demo            демо-приложение, синхронизи�
 > рассмотрите Traefik или реализацию Gateway API.
 
 При обновлении Calico или ingress-nginx замените соответствующий манифест,
-обновите `VENDOR.md` и прогоните `site.yml` + `smoke.yml` на тестовом стенде.
+обновите [`vendor.md`](/docs/ru/vendor.md) и прогоните `site.yml` + `smoke.yml`
+на тестовом стенде.
 Обновление k3s выполняется изменением `k3s_version` и повторным запуском
 `site.yml`.
 

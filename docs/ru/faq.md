@@ -75,7 +75,11 @@ docker run --rm -it \
 
 ## Падение подключения при выполнении Terraform скриптов
 
-В `C:\\Users\\$USER\\AppData\\Roaming` добавьте файл `terraform.rc` со следующим содержимым.
+Добавьте файл конфигурации CLI Terraform со следующим содержимым:
+
+- **Windows**: `terraform.rc` в `%APPDATA%`
+  (`C:\Users\<пользователь>\AppData\Roaming\terraform.rc`);
+- **Linux/macOS**: `~/.terraformrc`.
 
 ```txt
 provider_installation {
