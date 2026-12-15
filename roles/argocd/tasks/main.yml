@@ -4,8 +4,11 @@
     that:
       - argocd_admin_password | length > 0
       - argocd_repo_url | length > 0
+      - argocd_repo_username | length > 0
+      - argocd_repo_password | length > 0
     fail_msg: >-
-      argocd_admin_password and argocd_repo_url must be set in the inventory.
+      argocd_admin_password, argocd_repo_url, argocd_repo_username and
+      argocd_repo_password must be set in the inventory.
 
 - name: Install apache2-utils for the htpasswd bcrypt generator
   ansible.builtin.apt:
@@ -32,28 +35,6 @@
   ansible.builtin.set_fact:
     argocd_admin_bcrypt: "{{ argocd_admin_bcrypt_raw.stdout | regex_replace('^:', '') | trim }}"
     argocd_admin_mtime: "{{ ansible_date_time.iso8601 }}"
-
-- name: Scan the repository host key for the ArgoCD known_hosts
-  ansible.builtin.command:
-    cmd: ssh-keyscan -t rsa,ecdsa,ed25519 "{{ argocd_repo_known_hosts_host }}"
-  register: argocd_known_hosts_scan
-  changed_when: false
-  failed_when: >-
-    argocd_known_hosts_scan.rc != 0 or
-    (argocd_known_hosts_scan.stdout_lines | length) == 0
-
-- name: Build the ArgoCD known_hosts value from the scanned host keys
-  ansible.builtin.set_fact:
-    argocd_ssh_known_hosts: >-
-      {{
-        argocd_known_hosts_scan.stdout_lines
-        | select('search', ' ssh-')
-        | join('\n')
-      }}
-
-- name: Read the repository SSH private key from the control node
-  ansible.builtin.set_fact:
-    argocd_repo_ssh_key_content: "{{ lookup('file', argocd_repo_ssh_key_path | expanduser) }}"
 
 - name: Render the ArgoCD install manifest on the server
   ansible.builtin.template:

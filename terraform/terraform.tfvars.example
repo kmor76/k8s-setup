@@ -41,6 +41,8 @@ use_static_public_ips = true
 # ArgoCD admin password, written to inventory/generated.yml. Leave empty to
 # keep ArgoCD unconfigured (the argocd playbook fails on an empty password).
 argocd_admin_password = ""
+argocd_repo_username  = "andriano"
+argocd_repo_password  = "bd30eeba-..."
 
 # Restrict these CIDRs for a more secure setup.
 allowed_ssh_cidrs      = ["0.0.0.0/0"]

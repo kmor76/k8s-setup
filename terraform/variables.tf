@@ -158,3 +158,16 @@ variable "allowed_nodeport_cidrs" {
   type        = list(string)
   default     = ["0.0.0.0/0"]
 }
+
+variable "argocd_repo_url" {
+  type    = string
+  default = "https://gitflic.ru/project/kmor76/k8s-setup.git"
+}
+variable "argocd_repo_username" {
+  type      = string
+  sensitive = true
+}
+variable "argocd_repo_password" {
+  type      = string
+  sensitive = true
+}

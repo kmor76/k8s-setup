@@ -3,6 +3,26 @@
 Развёртывание кластера [k3s](https://k3s.io/) на удалённых машинах по SSH с
 помощью Ansible.
 
+### Содержание
+- [Что разворачивается](#что-разворачивается)
+- [Инфраструктура в Yandex Cloud (Terraform)](#инфраструктура-в-yandex-cloud-terraform)
+- [Запуск Terraform в Docker (без установки Terraform)](#запуск-terraform-в-docker-без-установки-terraform)
+- [Требования](#требования)
+- [Быстрый старт](#быстрый-старт)
+- [Запуск Ansible в Docker (без установки Ansible)](#запуск-ansible-в-docker-без-установки-ansible)
+- [Поэтапная установка](#поэтапная-установка)
+- [Что происходит при `site.yml`](#что-происходит-при-siteyml)
+- [Доступ к кластеру](#доступ-к-кластеру)
+- [ArgoCD (GitOps)](#argocd-gitops)
+- [Добавление worker-узла](#добавление-worker-узла)
+- [Удаление кластера](#удаление-кластера)
+- [Структура репозитория](#структура-репозитория)
+- [Версии и обновление](#версии-и-обновление)
+- [Безопасность](#безопасность)
+- [Лицензия](#лицензия)
+
+При развёртывании инфраструктуры могут возникать проблемы и вопросы, для их решения [прочитайте FAQ](/docs/ru/faq.md).
+
 ## Что разворачивается
 
 - **k3s** `v1.37.2+k3s1`: один control plane (`server`) и N workers (`agent`).
@@ -12,15 +32,17 @@
 - Smoke-тесты: узлы, системные поды, PVC, приложение через Ingress.
 - Playbook полного удаления кластера.
 
-Topology, versions and all tunables live in `inventory/*.yml`; component
-versions are pinned (see `VENDOR.md`).
+Топология, версии и все настраиваемые параметры находятся в файле [`inventory/sample.yml`](/inventory/sample.yml); версии компонентов зафиксированы (см. [`vendor.md`](docs/ru/vendor.md)).
 
 ## Инфраструктура в Yandex Cloud (Terraform)
 
 В `terraform/` есть конфигурация, которая создаёт 3 ВМ в Yandex Cloud
-(1 control plane + 2 worker), VPC, подсеть, security group и публичные IP.
-После `terraform apply` автоматически генерируется
-`inventory/generated.yml`.
+(1 control plane + 2 worker), VPC, подсеть, security group и публичные IP.  
+
+
+Ansible не работает в Windows нативно. Используйте WSL, подробнее в [`docs/ru/wsl_guide.md`](/docs/ru/wsl_guide.md).
+
+Для создаваемых машин нужно сгенерировать ssh ключи. [Подробнее здесь](/docs/ru/wsl_guide.md#ssh-key-generate).
 
 ```bash
 export YC_TOKEN="$(yc iam create-token)"
@@ -28,7 +50,6 @@ export YC_CLOUD_ID="$(yc config get cloud-id)"
 export YC_FOLDER_ID="$(yc config get folder-id)"
 
 cp terraform/terraform.tfvars.example terraform/terraform.tfvars
-$EDITOR terraform/terraform.tfvars
 
 make tf-init
 make tf-plan
@@ -37,17 +58,49 @@ make tf-apply
 make deploy INVENTORY=inventory/generated.yml
 make smoke INVENTORY=inventory/generated.yml
 ```
+Или в Power Shell с использованием WSL
+```bash
+yc init 
 
-Или одной командой: `make up` (apply + deploy). Подробности и описание
-переменных — в `terraform/README.md`.
+$Env:YC_TOKEN=$(yc iam create-token --impersonate-service-account-id <service_account_id>)
+$Env:YC_CLOUD_ID=$(yc config get cloud-id)
+$Env:YC_FOLDER_ID=$(yc config get folder-id)
+
+make tf-init
+make tf-plan
+make tf-apply
+
+mkdir -p ~/.ssh
+cp /mnt/c/Users/$USER/.ssh/id_ed25519 ~/.ssh/
+chmod 600 ~/.ssh/id_ed25519
+
+sed -i -E "s|C:[^\"]*id_ed25519|/home/$USER/.ssh/id_ed25519|" inventory/generated.yml
+
+wsl -d Ubuntu
+
+ANSIBLE_CONFIG=./ansible.cfg make deploy INVENTORY=inventory/generated.yml
+
+ANSIBLE_CONFIG=./ansible.cfg make smoke INVENTORY=inventory/generated.yml
+
+# Для установки Argo CD использовать следующую команду, предварительно указав токен, юзера и пароль Argo в generated.yml
+ANSIBLE_CONFIG=./ansible.cfg ANSIBLE_HOST_KEY_CHECKING=False make argocd INVENTORY=inventory/generated.yml BECOME_ARGS=
+```
+
+
+Или одной командой: `make up` (apply + deploy).   
+
+После `terraform apply` автоматически генерируется
+`inventory/generated.yml`.
+
+Подробности и описание переменных - в [`docs/terraform_readme.md`](/docs/ru/terraform_readme.md).
 
 ### Запуск Terraform в Docker (без установки Terraform)
 
-Если Terraform не установлен на машине, достаточно Docker — конфигурация
-выполняется внутри образа `hashicorp/terraform:1.9.8`. Следующая команда
-запускается из корня репозитория: она монтирует репозиторий в `/workspace`
-(рабочая директория), SSH-ключи, `~/.terraformrc` и кэш провайдеров — по
-хостовым путям, и пробрасывает переменные `YC_*`:
+Если Terraform не установлен на машине, достаточно Docker - конфигурация
+выполняется внутри образа `hashicorp/terraform:1.9.8`.
+
+Следующая команда
+запускается из корня репозитория: она монтирует репозиторий в `/workspace`, SSH-ключи, `~/.terraformrc` и кэш провайдеров - по хостовым путям, и пробрасывает переменные `YC_*`:
 
 ```bash
 docker run --rm -i \
@@ -83,31 +136,6 @@ tf -chdir=terraform plan
 tf -chdir=terraform apply
 tf -chdir=terraform destroy
 ```
-
-Замечания:
-
-- `HOME` передаётся явно (`-e HOME="$HOME"`), и вольюмы монтируются по тем же
-  хостовым путям (`"$HOME/.ssh"`, `"$HOME/.terraformrc"`,
-  `"$HOME/.cache/terraform"`): иначе внутри образа `HOME=/root`, и в
-  сгенерированном `inventory/generated.yml` путь к ключу получится
-  `/root/.ssh/id_ed25519` — невалидный ни для хоста, ни для Ansible-контейнера.
-
-- `--rm -i` — контейнер удаляется после завершения; `-i` держит stdin открытым,
-  поэтому confirm-промпт `apply` работает.
-- Кэш провайдеров лежит на хосте в `~/.cache/terraform` — `init` не скачивает
-  их повторно. Образ можно заменить, например, на `hashicorp/terraform:1.11.1`.
-- В контейнер смонтирован только репозиторий, поэтому файл плана сохраняйте в
-  смонтированную папку (например, `-out=terraform/plan.tfplan`), а не в `/tmp`.
-- То же самое запускается скриптом `scripts/tf-docker.sh` (эквивалент команды
-  выше) или через Makefile с флагом `TF_DOCKER=1`:
-
-  ```bash
-  make tf-plan TF_DOCKER=1
-  make tf-apply TF_DOCKER=1   # или: make up TF_DOCKER=1
-  ```
-
-Если инфраструктура уже существует, используйте свой инвентарь, как описано
-ниже.
 
 ## Требования
 
@@ -205,72 +233,6 @@ docker run --rm -it \
   make smoke  ANSIBLE_DOCKER=1 INVENTORY=inventory/generated.yml
   ```
 
-#### Доставка kubeconfig из контейнера на хостовую машину
-
-По умолчанию kubeconfig забирается на control node (`fetch_kubeconfig: true` в
-инвентаре): роль скачивает `/etc/rancher/k3s/k3s.yaml` и сохраняет его в
-`~/.kube/config` **на хосте** (каталог `~/.kube` смонтирован в контейнер).
-Если kubeconfig по какой-то причине не был доставлен, его можно получить
-отдельным запуском с тегом `kubeconfig`:
-
-```bash
-# публичный IP сервера cp1 — извлекается из сгенерированного инвентаря
-export CP1_IP=$(grep -A4 '"cp1"' inventory/generated.yml \
-  | grep '"ansible_host"' | sed -E 's/.*"ansible_host": "([^"]+)".*/\1/')
-
-docker run --rm -it -u 0 \
-  -w "$(pwd)" \
-  -v "$(pwd)":"$(pwd)" \
-  -v "$HOME/.ssh/":"$HOME/.ssh/" \
-  -v "$HOME/.kube":/root/.kube \
-  -e ANSIBLE_CONFIG="$(pwd)/ansible.cfg" \
-  willhallonline/ansible:latest \
-  sh -c "apk add --no-cache kubectl >/dev/null && pip install --break-system-packages --quiet netaddr && \
-    ansible-playbook playbooks/site.yml -i inventory/generated.yml --tags kubeconfig \
-    -e fetch_kubeconfig=true -e api_endpoint=$CP1_IP && \
-    chown -R 1000:1000 /root/.kube"
-```
-
-Замечания к этой команде:
-
-- Контейнер запускается от root (`-u 0`): kubectl ставится через `apk`
-  (musl-сборка для Alpine). Скачивать официальный бинарник kubectl не стоит —
-  он собран под glibc и на Alpine не выполняется.
-- Роль выполняет задачи «kubeconfig» на control node (контейнер) и пишет
-  `~/.kube/config.new`, затем объединяет его в `~/.kube/config`. Каталог
-  `~/.kube` смонтирован в `/root/.kube` (HOME=/root при `-u 0`), поэтому оба
-  файла оказываются на хосте.
-- `chown -R 1000:1000 /root/.kube` в конце возвращает владельца файлов
-  пользователю хоста — без этого они останутся от root (0600) и будут
-  недоступны.
-- `-e api_endpoint=<публичный IP cp1>` подставляет публичный адрес в
-  `server:` kubeconfig: по умолчанию в инвентаре записан приватный IP
-  (`10.0.0.x`), недоступный с хоста. Сертификат k3s включает публичный IP
-  (он добавлен в `tls-san` при создании ВМ).
-- Тег `kubeconfig` вынесен на блок fetch в роли `k3s_server` — без этой
-  правки `--tags kubeconfig` не выполнял копирование.
-- Полученный `~/.kube/config` используется обычным `kubectl` на хосте
-  (контекст `k3s-ansible`):
-
-  ```bash
-  kubectl --context k3s-ansible get nodes
-  ```
-
-### Несколько сетевых интерфейсов
-
-Если у узла несколько интерфейсов (например, Ethernet + Wi-Fi), k3s по умолчанию
-может выбрать адрес default-route, а не тот, по которому к нему подключается
-Ansible. В инвентаре это уже учтено:
-
-```yaml
-    server_config_yaml: |
-      node-ip: "{{ ansible_host }}"
-    agent_config_yaml: |
-      node-ip: "{{ ansible_host }}"
-```
-
-`ansible_host` должен быть адресом, доступным с остальных узлов кластера.
-
 ### Поэтапная установка
 
 Можно сначала поднять только control plane, а worker-узлы добавить позже:
@@ -317,8 +279,9 @@ ansible-playbook playbooks/site.yml -i inventory/generated.yml \
 ```
 
 При запуске Ansible в Docker kubeconfig из контейнера доставляется на хост
-в `~/.kube/config` — см. «Доставка kubeconfig из контейнера на хостовую
-машину» выше. В обоих случаях адрес `server:` в kubeconfig нужно заменить на
+в `~/.kube/config` — см. [«Доставка kubeconfig из контейнера на хостовую
+машину»](/docs/ru/faq.md#доставка-kubeconfig-из-контейнера-на-хостовую-машину)
+в FAQ. В обоих случаях адрес `server:` в kubeconfig нужно заменить на
 публичный IP (по умолчанию в инвентаре приватный IP, недоступный с хоста).
 
 Доступ к приложениям:
@@ -344,10 +307,9 @@ make argocd INVENTORY=inventory/generated.yml BECOME_ARGS=
   (UI по HTTP, без TLS-редиректа);
 - задаёт пароль администратора: bcrypt-хеш кладётся в `argocd-secret`
   (генерируется через `htpasswd` из значения `argocd_admin_password`);
-- регистрирует Git-репозиторий: приватный SSH-ключ
-  (`argocd_repo_ssh_key_path`) помещается в Secret
-  `argocd-repo-creds`, в `argocd-cm` — known_hosts хоста
-  (`argocd_repo_known_hosts_host`);
+- регистрирует Git-репозиторий: логин и пароль
+  (`argocd_repo_username`, `argocd_repo_password`) помещаются в Secret
+  `argocd-repo-creds` для доступа по HTTPS;
 - создаёт демо-Application `demo`, который синхронизирует `argocd/apps/demo`
   (nginx Deployment + Service в namespace `demo`) из этого репозитория и
   ждёт статуса `Synced/Healthy`.
@@ -357,8 +319,9 @@ make argocd INVENTORY=inventory/generated.yml BECOME_ARGS=
 - `argocd_admin_password` в инвентаре — для `inventory/generated.yml`
   задаётся в `terraform.tfvars` (`argocd_admin_password`), иначе плейбук
   завершится с ошибкой;
-- доступ к `git@gitflic.ru` по SSH с используемым ключом (проверяется
-  автоматически — `ssh-keyscan`);
+- доступ к Git-репозиторию по HTTPS: `argocd_repo_username` и
+  `argocd_repo_password` в инвентаре (для `inventory/generated.yml`
+  задаются в `terraform.tfvars`), иначе плейбук завершится с ошибкой;
 - порт NodePort (`argocd_server_nodeport`, по умолчанию `30090`) открыт:
   security group открывает его из значения `inventory/sample.yml`, role
   `prereq` — в UFW/firewalld.
@@ -406,10 +369,14 @@ ansible-playbook playbooks/reset.yml -i inventory/prod.yml \
 
 ```
 ansible.cfg                 настройки Ansible (become_ask_pass, пути)
+docs/ru/terraform_readme.md инструкция по Terraform
+docs/ru/vendor.md           версии и источники upstream
+docs/ru/wsl_guide.md        гайд по WSL и созданию ssh-ключей для машин
+docs/ru/docker.md           развёртывание инфраструктуры из Docker
+docs/ru/faq.md              частые проблемы, вопросы и замечания
 inventory/sample.yml        пример инвентаря
 inventory/generated.yml     инвентарь, сгенерированный Terraform (не коммитится)
 terraform/                  создание ВМ, сети и inventory в Yandex Cloud
-terraform/README.md         инструкция по Terraform
 scripts/tf-docker.sh        запуск Terraform в Docker (hashicorp/terraform)
 scripts/ansible-docker.sh   запуск Ansible в Docker (willhallonline/ansible)
 playbooks/site.yml          основной сценарий
@@ -426,7 +393,6 @@ roles/local_path            проверка local-path
 roles/smoke_test            smoke-тесты
 files/manifests             vendor-манифесты Calico, ingress-nginx и ArgoCD
 argocd/apps/demo            демо-приложение, синхронизируемое ArgoCD
-VENDOR.md                   версии и источники upstream
 ```
 
 ## Версии и обновление
@@ -434,61 +400,38 @@ VENDOR.md                   версии и источники upstream
 Версии зафиксированы:
 
 - k3s — `k3s_version` в инвентаре;
-- Calico — `files/manifests/calico/calico.yaml.j2` (см. `VENDOR.md`);
-- ingress-nginx — `files/manifests/ingress-nginx/deploy.yaml.j2`.
+- Calico — [`files/manifests/calico/calico.yaml.j2`](/files/manifests/calico/calico.yaml.j2) (см. [`vendor.md`](/docs/ru/vendor.md));
+- ingress-nginx — [`files/manifests/ingress-nginx/deploy.yaml.j2`](/files/manifests/ingress-nginx/deploy.yaml.j2).
 
 > **Совместимость ingress-nginx.** Контроллер `1.15.1` официально
-> тестировался с Kubernetes `1.31`–`1.35`; на k3s `1.37` он работает, но
+> тестировался с Kubernetes `1.31`-`1.35`; на k3s `1.37` он работает, но
 > находится вне официальной матрицы поддержки. Проект ingress-nginx переведён
 > в режим поддержки до марта 2026 года. Для долгосрочной эксплуатации
 > рассмотрите Traefik или реализацию Gateway API.
 
 При обновлении Calico или ingress-nginx замените соответствующий манифест,
-обновите `VENDOR.md` и прогоните `site.yml` + `smoke.yml` на тестовом стенде.
+обновите [`vendor.md`](/docs/ru/vendor.md) и прогоните `site.yml` + `smoke.yml`
+на тестовом стенде.
 Обновление k3s выполняется изменением `k3s_version` и повторным запуском
 `site.yml`.
 
-## Troubleshooting
-
-- **`kubectl` не видит кластер на server.** Убедитесь, что команда запускается
-  от пользователя из `ansible_user` (роль создаёт `~/.kube/config`), либо
-  используйте `sudo k3s kubectl`.
-- **Calico IP pool не совпадает с CIDR.** После первого создания пула CIDR
-  менять нельзя. Проверьте, что `cluster-cidr` и `calico_ipv4pool_cidr`
-  совпадают, и при необходимости переустановите кластер через `reset.yml`.
-- **Узлы `NotReady`.** Проверьте `kubectl -n kube-system get pods -l k8s-app=calico-node`
-  и логи `calico-node`; чаще всего это firewall (UDP `4789`) или неверный
-  `calico_ip_autodetection_method`.
-- **Ingress не отвечает.** Проверьте `kubectl -n ingress-nginx get svc` (должны
-  быть NodePort `30080`/`30443`) и что на узле открыты эти порты.
-- **Узел без интернета.** k3s и образы Calico скачиваются при установке. Если
-  worker подключён только к локальной сети, включите NAT на узле с интернетом
-  (например, `iptables -t nat -A POSTROUTING -s 10.0.0.0/24 -o <uplink> -j MASQUERADE`
-  и маршрут по умолчанию на worker через этот узел) либо используйте airgap:
-  заранее скачайте `k3s`, `k3s-install.sh` и `k3s-airgap-images-<arch>.tar.zst`,
-  а также импортируйте образы Calico через `k3s ctr images import`.
-- **PVC не привязывается.** local-path создаёт PV только на узле, где
-  запланирован под; проверьте events PVC и наличие места.
-- **Повторный запуск показывает `changed`.** Установочные задачи vendor-роли
-  k3s всегда помечаются изменёнными; это ожидаемо и не означает дрейф
-  конфигурации.
 
 ## Безопасность
 
-- Пароль sudo не хранится в репозитории — Ansible спрашивает его при запуске
+- Пароль sudo не хранится в репозитории - Ansible спрашивает его при запуске
   (`become_ask_pass = True`).
 - `host_key_checking = False` удобно для одноразовых ВМ, но в постоянной
   инфраструктуре рекомендуется добавить ключи узлов в `known_hosts` и включить
   проверку.
 - Реальные инвентари исключены из git (`.gitignore`), в репозитории остаётся
-  только `inventory/sample.yml`; `inventory/generated.yml` тоже не коммитится.
+  только [`inventory/sample.yml`](/inventory/sample.yml); `inventory/generated.yml` тоже не коммитится.
 - Terraform state (`terraform/terraform.tfstate`) и `terraform.tfvars`
   исключены из git.
 - По умолчанию Terraform открывает SSH, k3s API и NodePort на `0.0.0.0/0`.
   Ограничьте `allowed_ssh_cidrs`, `allowed_api_cidrs` и
   `allowed_nodeport_cidrs` в `terraform.tfvars`.
-- Манифесты и версии зафиксированы; см. `VENDOR.md`.
+- Манифесты и версии зафиксированы; см. [`vendor.md`](/docs/ru/vendor.md).
 
 ## Лицензия
 
-Код основан на `k3s-io/k3s-ansible` (Apache-2.0). См. `LICENSE` и `VENDOR.md`.
+Код основан на `k3s-io/k3s-ansible` (Apache-2.0). См. [`LICENSE`](/LICENSE) и [`vendor.md`](/docs/ru/vendor.md).
