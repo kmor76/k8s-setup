@@ -79,7 +79,7 @@ docker run --rm -it \
 
 - **Windows**: `terraform.rc` в `%APPDATA%`
   (`C:\Users\<пользователь>\AppData\Roaming\terraform.rc`);
-- **Linux/macOS**: `~/.terraformrc`.
+- **Linux/macOS**: `$HOME/.terraformrc`.
 
 ```txt
 provider_installation {
