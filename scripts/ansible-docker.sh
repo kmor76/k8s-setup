@@ -13,11 +13,13 @@
 #     path $HOME/.ssh (covers inventory/generated.yml, which stores the
 #     absolute key path);
 #   - python dependencies are taken from ./.ansible-deps (PYTHONPATH). netaddr,
-#     required by the ansible.utils.ipwrap filter, is installed there by
-#     "make deps ANSIBLE_DOCKER=1" and persists across runs.
+#     required by the ansible.utils.ipwrap filter, is installed there with the
+#     command below and persists across runs.
 #
 # Usage (from the repository root):
-#   make deps ANSIBLE_DOCKER=1
+#   scripts/ansible-docker.sh ansible-galaxy collection install -r collections/requirements.yml
+#   scripts/ansible-docker.sh python3 -m pip install \
+#     --target=/workspace/.ansible-deps --break-system-packages -q netaddr
 #   scripts/ansible-docker.sh ansible-playbook playbooks/site.yml -i inventory/sample.yml
 #   scripts/ansible-docker.sh ansible-playbook playbooks/smoke.yml -i inventory/generated.yml
 #   scripts/ansible-docker.sh ansible all -i inventory/generated.yml -m ping

@@ -11,16 +11,25 @@
 - [Запуск Terraform из Docker](#запуск-terraform-из-docker)
 
 ## Важные замечания
-- Скрипт scripts/ansible-docker.sh не ставит netaddr -  лечится pip install --break-system-packages netaddr или 
-```sh
-docker run --rm -it \
-  -w "$(pwd)" \
-  -v "$(pwd)":"$(pwd)" \
-  -v "$HOME/.ssh/":"$HOME/.ssh/" \
-  -e ANSIBLE_CONFIG="$(pwd)/ansible.cfg" \
-  willhallonline/ansible:2.20-alpine-3.24 \
-  sh -c "pip install --break-system-packages --quiet netaddr && ansible-playbook playbooks/site.yml -i inventory/generated.yml"
-```
+- Скрипт `scripts/ansible-docker.sh` не ставит `netaddr` автоматически —
+  доустановите его в `./.ansible-deps`:
+
+  ```sh
+  scripts/ansible-docker.sh python3 -m pip install \
+    --target=/workspace/.ansible-deps --break-system-packages -q netaddr
+  ```
+
+  Либо выполните установку прямо в контейнере перед плейбуком:
+
+  ```sh
+  docker run --rm -it \
+    -w "$(pwd)" \
+    -v "$(pwd)":"$(pwd)" \
+    -v "$HOME/.ssh/":"$HOME/.ssh/" \
+    -e ANSIBLE_CONFIG="$(pwd)/ansible.cfg" \
+    willhallonline/ansible:2.20-alpine-3.24 \
+    sh -c "pip install --break-system-packages --quiet netaddr && ansible-playbook playbooks/site.yml -i inventory/generated.yml"
+  ```
 - Пользователь `deploy`, создаваемый Terraform, имеет passwordless sudo, поэтому
   на запрос `BECOME password:` достаточно нажать Enter. В неинтерактивных
   сценариях (CI) используйте `-i` вместо `-it` и направьте stdin в `/dev/null`.
@@ -30,14 +39,16 @@ docker run --rm -it \
   именно его `inventory/generated.yml` хранит в `ansible_ssh_private_key_file`.
 - `ANSIBLE_CONFIG` задан явно: смонтированный каталог считается world-writable,
   и без этого Ansible проигнорировал бы `ansible.cfg`.
-- Тот же запуск доступен как скрипт `scripts/ansible-docker.sh` или через
-  Makefile с флагом `ANSIBLE_DOCKER=1`:
+- Тот же запуск доступен как скрипт `scripts/ansible-docker.sh`:
 
   ```bash
-  make deps ANSIBLE_DOCKER=1
-  make deploy ANSIBLE_DOCKER=1 INVENTORY=inventory/generated.yml
-  make smoke  ANSIBLE_DOCKER=1 INVENTORY=inventory/generated.yml
+  scripts/ansible-docker.sh ansible-galaxy collection install -r collections/requirements.yml
+  scripts/ansible-docker.sh python3 -m pip install \
+    --target=/workspace/.ansible-deps --break-system-packages -q netaddr
+  scripts/ansible-docker.sh ansible-playbook playbooks/site.yml -i inventory/generated.yml --ask-become-pass
+  scripts/ansible-docker.sh ansible-playbook playbooks/smoke.yml -i inventory/generated.yml --ask-become-pass
   ```
+
 Если инфраструктура уже существует, используйте свой инвентарь, как описано
 ниже.
 
@@ -74,9 +85,9 @@ docker run --rm -it \
   обрезается umask контейнера. Права выставляет ресурс
   `terraform_data.inventory_permissions` явным `chmod` при создании и при
   каждом изменении инвентаря. Если права сброшены вручную, повторите chmod:
-  `terraform apply -replace=terraform_data.inventory_permissions` (или
-  `sudo chmod 666 inventory/generated.yml`).
-- **Ansible не может подключиться.** Проверьте `terraform output nodes`, правила для групп безопасности и соответствие `ssh_user` ключу, установленному на виртуальных машинах.
+  `scripts/tf-docker.sh -chdir=terraform apply -replace=terraform_data.inventory_permissions`
+  (или `sudo chmod 666 inventory/generated.yml`).
+- **Ansible не может подключиться.** Проверьте `scripts/tf-docker.sh -chdir=terraform output nodes`, правила для групп безопасности и соответствие `ssh_user` ключу, установленному на виртуальных машинах.
 - **`kubectl` работает только внутри VPC.** В сгенерированном инвентарном списке в качестве `api_endpoint` используется частный IP-адрес. Используйте публичный IP-адрес с соответствующим
   `tls-san` или подключитесь через SSH-туннель.
 

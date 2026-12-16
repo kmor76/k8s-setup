@@ -1,15 +1,16 @@
 # k8s-setup
 
 Развёртывание кластера [k3s](https://k3s.io/) на удалённых машинах по SSH с
-помощью Ansible.
+помощью Ansible. Terraform и Ansible запускаются в Docker, поэтому на хосте
+достаточно Docker — устанавливать инструменты не нужно.
 
 ### Содержание
 - [Что разворачивается](#что-разворачивается)
 - [Инфраструктура в Yandex Cloud (Terraform)](#инфраструктура-в-yandex-cloud-terraform)
-- [Запуск Terraform в Docker (без установки Terraform)](#запуск-terraform-в-docker-без-установки-terraform)
+- [Terraform в Docker](#terraform-в-docker)
 - [Требования](#требования)
 - [Быстрый старт](#быстрый-старт)
-- [Запуск Ansible в Docker (без установки Ansible)](#запуск-ansible-в-docker-без-установки-ansible)
+- [Ansible в Docker](#ansible-в-docker)
 - [Поэтапная установка](#поэтапная-установка)
 - [Что происходит при `site.yml`](#что-происходит-при-siteyml)
 - [Доступ к кластеру](#доступ-к-кластеру)
@@ -37,7 +38,7 @@
 ## Инфраструктура в Yandex Cloud (Terraform)
 
 В `terraform/` есть конфигурация, которая создаёт 3 ВМ в Yandex Cloud
-(1 control plane + 2 worker), VPC, подсеть, security group и публичные IP.  
+(1 control plane + 2 worker), VPC, подсеть, security group и публичные IP.
 
 
 Ansible не работает в Windows нативно. Используйте WSL, подробнее в [`docs/ru/wsl_guide.md`](/docs/ru/wsl_guide.md).
@@ -51,58 +52,67 @@ export YC_FOLDER_ID="$(yc config get folder-id)"
 
 cp terraform/terraform.tfvars.example terraform/terraform.tfvars
 
-make tf-init
-make tf-plan
-make tf-apply
+scripts/tf-docker.sh -chdir=terraform init
+scripts/tf-docker.sh -chdir=terraform plan
+scripts/tf-docker.sh -chdir=terraform apply
 
-make deploy INVENTORY=inventory/generated.yml
-make smoke INVENTORY=inventory/generated.yml
+scripts/ansible-docker.sh ansible-galaxy collection install -r collections/requirements.yml
+scripts/ansible-docker.sh python3 -m pip install \
+  --target=/workspace/.ansible-deps --break-system-packages -q netaddr
+
+scripts/ansible-docker.sh ansible-playbook playbooks/site.yml -i inventory/generated.yml --ask-become-pass
+scripts/ansible-docker.sh ansible-playbook playbooks/smoke.yml -i inventory/generated.yml --ask-become-pass
 ```
 Или в Power Shell с использованием WSL
 ```bash
-yc init 
+yc init
 
 $Env:YC_TOKEN=$(yc iam create-token --impersonate-service-account-id <service_account_id>)
 $Env:YC_CLOUD_ID=$(yc config get cloud-id)
 $Env:YC_FOLDER_ID=$(yc config get folder-id)
 
-make tf-init
-make tf-plan
-make tf-apply
-
 mkdir -p ~/.ssh
 cp /mnt/c/Users/$USER/.ssh/id_ed25519 ~/.ssh/
 chmod 600 ~/.ssh/id_ed25519
 
-sed -i -E "s|C:[^\"]*id_ed25519|/home/$USER/.ssh/id_ed25519|" inventory/generated.yml
-
 wsl -d Ubuntu
-
-ANSIBLE_CONFIG=./ansible.cfg make deploy INVENTORY=inventory/generated.yml
-
-ANSIBLE_CONFIG=./ansible.cfg make smoke INVENTORY=inventory/generated.yml
-
-# Для установки Argo CD использовать следующую команду, предварительно указав пароль Argo в generated.yml
-ANSIBLE_CONFIG=./ansible.cfg ANSIBLE_HOST_KEY_CHECKING=False make argocd INVENTORY=inventory/generated.yml BECOME_ARGS=
 ```
 
+Дальше команды выполняются в WSL (Ubuntu) из корня репозитория:
 
-Или одной командой: `make up` (apply + deploy).   
+```bash
+scripts/tf-docker.sh -chdir=terraform init
+scripts/tf-docker.sh -chdir=terraform plan
+scripts/tf-docker.sh -chdir=terraform apply
 
-После `terraform apply` автоматически генерируется
+sed -i -E "s|C:[^\"]*id_ed25519|/home/$USER/.ssh/id_ed25519|" inventory/generated.yml
+
+scripts/ansible-docker.sh ansible-galaxy collection install -r collections/requirements.yml
+scripts/ansible-docker.sh python3 -m pip install \
+  --target=/workspace/.ansible-deps --break-system-packages -q netaddr
+
+scripts/ansible-docker.sh ansible-playbook playbooks/site.yml -i inventory/generated.yml --ask-become-pass
+scripts/ansible-docker.sh ansible-playbook playbooks/smoke.yml -i inventory/generated.yml --ask-become-pass
+```
+
+Полный цикл — последовательно: `scripts/tf-docker.sh -chdir=terraform apply`,
+затем `site.yml` и `smoke.yml`.
+
+После `apply` автоматически генерируется
 `inventory/generated.yml`. Файл получает права `0666` (выставляются явным
 `chmod`), чтобы его можно было редактировать на хосте, даже если Terraform
 запускался в Docker (в контейнере он работает от root).
 
 Подробности и описание переменных - в [`docs/terraform_readme.md`](/docs/ru/terraform_readme.md).
 
-### Запуск Terraform в Docker (без установки Terraform)
+## Terraform в Docker
 
-Если Terraform не установлен на машине, достаточно Docker - конфигурация
-выполняется внутри образа `hashicorp/terraform:1.9.8`.
+Terraform выполняется внутри образа `hashicorp/terraform:1.9.8`, поэтому
+устанавливать его на хост не нужно.
 
-Следующая команда
-запускается из корня репозитория: она монтирует репозиторий в `/workspace`, SSH-ключи, `~/.terraformrc` и кэш провайдеров - по хостовым путям, и пробрасывает переменные `YC_*`:
+Команда запускается из корня репозитория: она монтирует репозиторий в
+`/workspace`, SSH-ключи, `~/.terraformrc` и кэш провайдеров - по хостовым путям,
+и пробрасывает переменные `YC_*`:
 
 ```bash
 docker run --rm -i \
@@ -117,8 +127,17 @@ docker run --rm -i \
   -chdir=terraform plan
 ```
 
-Чтобы не повторять длинный `docker run`, определите функцию в шелле и
-используйте её как обычный `terraform`:
+Чтобы не повторять длинный `docker run`, используйте готовый скрипт
+`scripts/tf-docker.sh`:
+
+```bash
+scripts/tf-docker.sh -chdir=terraform init
+scripts/tf-docker.sh -chdir=terraform plan
+scripts/tf-docker.sh -chdir=terraform apply
+scripts/tf-docker.sh -chdir=terraform destroy
+```
+
+Либо определите функцию в шелле и используйте её как обычный `terraform`:
 
 ```bash
 tf() {
@@ -141,15 +160,15 @@ tf -chdir=terraform destroy
 
 ## Требования
 
-**Control node** (машина, откуда запускается Ansible):
+**Control node** (машина, откуда запускается установка):
 
-- Python 3.10+ и `ansible-core >= 2.15` (Ansible 8+) **или** Docker (запуск
-  Ansible в образе `willhallonline/ansible`, см. «Запуск Ansible в Docker»);
-- `netaddr` (`pip install netaddr`) — нужен для фильтра `ansible.utils.ipwrap`;
-- коллекции из `collections/requirements.yml`;
-- опционально `ansible-lint` и `yamllint` для `make lint`;
-- опционально Terraform >= 1.6 и Yandex Cloud CLI (`yc`) для создания ВМ
-  в Yandex Cloud.
+- Docker — единственное обязательное требование: Terraform и Ansible
+  запускаются в образах `hashicorp/terraform:1.9.8` и
+  `willhallonline/ansible:2.20-alpine-3.24`;
+- Yandex Cloud CLI (`yc`) — только для получения OAuth-токена и управления ВМ;
+- SSH-ключи (`~/.ssh/id_ed25519` по умолчанию) и `~/.terraformrc` с зеркалом
+  провайдера (см. `terraform/.terraformrc.example`);
+- опционально `ansible-lint` и `yamllint` — для локального линтинга.
 
 **Managed nodes** (server и agents):
 
@@ -163,38 +182,32 @@ tf -chdir=terraform destroy
 ## Быстрый старт
 
 ```bash
-# 1. Зависимости
-make deps                    # или: ansible-galaxy collection install -r collections/requirements.yml
-pip install netaddr
+# 1. Зависимости: коллекции Ansible и netaddr в ./.ansible-deps
+scripts/ansible-docker.sh ansible-galaxy collection install -r collections/requirements.yml
+scripts/ansible-docker.sh python3 -m pip install \
+  --target=/workspace/.ansible-deps --break-system-packages -q netaddr
 
 # 2. Инвентарь
 cp inventory/sample.yml inventory/prod.yml
 $EDITOR inventory/prod.yml   # адреса, ansible_user, путь к ключу
 
 # 3. Развёртывание (пароль sudo будет запрошен)
-make deploy INVENTORY=inventory/prod.yml
+scripts/ansible-docker.sh ansible-playbook playbooks/site.yml -i inventory/prod.yml --ask-become-pass
 
 # 4. Проверки (можно запускать отдельно)
-make smoke INVENTORY=inventory/prod.yml
-```
-
-Прямой запуск без Makefile:
-
-```bash
-ansible-playbook playbooks/site.yml -i inventory/prod.yml --ask-become-pass
+scripts/ansible-docker.sh ansible-playbook playbooks/smoke.yml -i inventory/prod.yml --ask-become-pass
 ```
 
 Если ВМ созданы через Terraform, шаг с ручным инвентарём не нужен:
 используйте сгенерированный `inventory/generated.yml`.
 
-### Запуск Ansible в Docker (без установки Ansible)
+## Ansible в Docker
 
-Если Ansible не установлен на машине, достаточно Docker — плейбуки
-выполняются внутри образа `willhallonline/ansible:2.20-alpine-3.24` (ansible-core 2.20).
-Команда запускается из корня репозитория: она монтирует репозиторий и SSH-ключи
-(по тому же пути, что записан в `inventory/generated.yml`), принудительно
-подключает `ansible.cfg` и перед запуском доустанавливает `netaddr`
-(нужен фильтру `ansible.utils.ipwrap`):
+Плейбуки выполняются внутри образа `willhallonline/ansible:2.20-alpine-3.24`
+(ansible-core 2.20). Команда запускается из корня репозитория: она монтирует
+репозиторий и SSH-ключи (по тому же пути, что записан в
+`inventory/generated.yml`), принудительно подключает `ansible.cfg` и перед
+запуском доустанавливает `netaddr` (нужен фильтру `ansible.utils.ipwrap`):
 
 ```bash
 docker run --rm -it \
@@ -226,13 +239,15 @@ docker run --rm -it \
   именно его `inventory/generated.yml` хранит в `ansible_ssh_private_key_file`.
 - `ANSIBLE_CONFIG` задан явно: смонтированный каталог считается world-writable,
   и без этого Ansible проигнорировал бы `ansible.cfg`.
-- Тот же запуск доступен как скрипт `scripts/ansible-docker.sh` или через
-  Makefile с флагом `ANSIBLE_DOCKER=1`:
+- Тот же запуск доступен как скрипт `scripts/ansible-docker.sh` — он монтирует
+  репозиторий и ключи, задаёт `ANSIBLE_CONFIG` и `PYTHONPATH=.ansible-deps`:
 
   ```bash
-  make deps ANSIBLE_DOCKER=1
-  make deploy ANSIBLE_DOCKER=1 INVENTORY=inventory/generated.yml
-  make smoke  ANSIBLE_DOCKER=1 INVENTORY=inventory/generated.yml
+  scripts/ansible-docker.sh ansible-galaxy collection install -r collections/requirements.yml
+  scripts/ansible-docker.sh python3 -m pip install \
+    --target=/workspace/.ansible-deps --break-system-packages -q netaddr
+  scripts/ansible-docker.sh ansible-playbook playbooks/site.yml -i inventory/generated.yml --ask-become-pass
+  scripts/ansible-docker.sh ansible-playbook playbooks/smoke.yml -i inventory/generated.yml --ask-become-pass
   ```
 
 ### Поэтапная установка
@@ -240,8 +255,8 @@ docker run --rm -it \
 Можно сначала поднять только control plane, а worker-узлы добавить позже:
 
 ```bash
-ansible-playbook playbooks/site.yml -i inventory/prod.yml --ask-become-pass \
-  --limit cp1
+scripts/ansible-docker.sh ansible-playbook playbooks/site.yml -i inventory/prod.yml \
+  --ask-become-pass --limit cp1
 ```
 
 Повторный запуск `site.yml` без `--limit` доустановит worker-узлы; роли
@@ -271,20 +286,14 @@ ssh deploy@10.0.0.10 'KUBECONFIG=~/.kube/config kubectl get nodes'
 ssh -t deploy@10.0.0.10 kubectl get nodes
 ```
 
-Чтобы получить kubeconfig на control node (нужен локальный `kubectl`), можно
-перезапустить `site.yml` с тегом `kubeconfig` (значение `fetch_kubeconfig` по
-умолчанию уже `true`):
-
-```bash
-ansible-playbook playbooks/site.yml -i inventory/generated.yml \
-  --tags kubeconfig -e fetch_kubeconfig=true -e api_endpoint=84.201.133.60
-```
+Чтобы получить kubeconfig на control node, перезапустите `site.yml` с тегом
+`kubeconfig` (значение `fetch_kubeconfig` по умолчанию уже `true`). В контейнере
+нет `kubectl`, поэтому используется отдельный запуск из
+[«Доставка kubeconfig из контейнера на хостовую машину»](/docs/ru/faq.md#доставка-kubeconfig-из-контейнера-на-хостовую-машину).
 
 При запуске Ansible в Docker kubeconfig из контейнера доставляется на хост
-в `~/.kube/config` — см. [«Доставка kubeconfig из контейнера на хостовую
-машину»](/docs/ru/faq.md#доставка-kubeconfig-из-контейнера-на-хостовую-машину)
-в FAQ. В обоих случаях адрес `server:` в kubeconfig нужно заменить на
-публичный IP (по умолчанию в инвентаре приватный IP, недоступный с хоста).
+в `~/.kube/config`. Адрес `server:` в kubeconfig нужно заменить на публичный IP
+(по умолчанию в инвентаре приватный IP, недоступный с хоста).
 
 Доступ к приложениям:
 
@@ -299,7 +308,7 @@ https://<любой-node-ip>:30443   # self-signed сертификат
 gitops-деплоя. Устанавливается отдельно от базового развёртывания:
 
 ```bash
-make argocd INVENTORY=inventory/generated.yml BECOME_ARGS=
+scripts/ansible-docker.sh ansible-playbook playbooks/argocd.yml -i inventory/generated.yml
 ```
 
 Что делает плейбук (`playbooks/argocd.yml`, роль `roles/argocd`):
@@ -346,20 +355,22 @@ k3s kubectl delete ns demo
 Если токен задавался вручную, передайте его так:
 
 ```bash
-ansible-playbook playbooks/site.yml -i inventory/prod.yml --ask-become-pass \
+scripts/ansible-docker.sh ansible-playbook playbooks/site.yml -i inventory/prod.yml \
+  --ask-become-pass \
   -e token="$(ssh deploy@10.0.0.10 'sudo cat /var/lib/rancher/k3s/server/token')"
 ```
 
 ## Удаление кластера
 
 ```bash
-make reset INVENTORY=inventory/prod.yml
+scripts/ansible-docker.sh ansible-playbook playbooks/reset.yml -i inventory/prod.yml \
+  --ask-become-pass
 ```
 
 По умолчанию данные local-path сохраняются. Чтобы удалить и их:
 
 ```bash
-ansible-playbook playbooks/reset.yml -i inventory/prod.yml \
+scripts/ansible-docker.sh ansible-playbook playbooks/reset.yml -i inventory/prod.yml \
   --ask-become-pass -e reset_storage=true
 ```
 
@@ -423,7 +434,7 @@ argocd/apps/demo            демо-приложение, синхронизи�
   проверку.
 - Реальные инвентари исключены из git (`.gitignore`), в репозитории остаётся
   только [`inventory/sample.yml`](/inventory/sample.yml); `inventory/generated.yml` тоже не коммитится.
-- Terraform state (`terraform/terraform.tfstate`) и `terraform.tfvars`
+- Terraform state (`terraform/terraform.tfstate`) и `terraform/terraform.tfvars`
   исключены из git.
 - По умолчанию Terraform открывает SSH, k3s API и NodePort на `0.0.0.0/0`.
   Ограничьте `allowed_ssh_cidrs`, `allowed_api_cidrs` и

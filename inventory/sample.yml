@@ -62,7 +62,7 @@ k3s_cluster:
     ingress_http_nodeport: 30080
     ingress_https_nodeport: 30443
 
-    # ArgoCD (playbooks/argocd.yml, make argocd). The admin password is set
+    # ArgoCD (playbooks/argocd.yml via scripts/ansible-docker.sh). The admin password is set
     # separately for the generated inventory (terraform var argocd_admin_password)
     # or directly in other inventories; the playbook fails if it is empty.
     argocd_namespace: argocd

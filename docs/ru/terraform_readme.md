@@ -44,7 +44,7 @@ export YC_FOLDER_ID="$(yc config get folder-id)"
 Пользователь создается с помощью cloud-config `user-data` и получает права sudo без пароля.  Если вы не хотите, чтобы вам предлагалось ввести пароль с помощью `--ask-become-pass`, выполните следующую команду:
 
 ```bash
-make deploy INVENTORY=inventory/generated.yml BECOME_ARGS=
+scripts/ansible-docker.sh ansible-playbook playbooks/site.yml -i inventory/generated.yml
 ```
 
 ## Переменные
@@ -90,9 +90,9 @@ make deploy INVENTORY=inventory/generated.yml BECOME_ARGS=
 Полезные команды:
 
 ```bash
-terraform output
-terraform output -json nodes
-terraform output server_public_ip
+scripts/tf-docker.sh -chdir=terraform output
+scripts/tf-docker.sh -chdir=terraform output -json nodes
+scripts/tf-docker.sh -chdir=terraform output server_public_ip
 ```
 
 ## Сгенерированный инвентарь
@@ -141,14 +141,7 @@ git. Для использования в команде или в CI настр
 ## Удаление инфраструктуры
 
 ```bash
-cd terraform
-terraform destroy
-```
-
-Или из корня репозитория:
-
-```bash
-make down
+scripts/tf-docker.sh -chdir=terraform destroy
 ```
 
 Команда `terraform destroy` удаляет виртуальные машины, сеть VPC, подсеть, группу безопасности и зарезервированные публичные IP-адреса.  Сгенерированный файл инвентаризации также удаляется. 
@@ -156,6 +149,7 @@ make down
 Если вы хотите удалить только k3s, но оставить виртуальные машины, сначала воспользуйтесь плейбуком Ansible reset:
 
 ```bash
-make reset INVENTORY=inventory/generated.yml
+scripts/ansible-docker.sh ansible-playbook playbooks/reset.yml -i inventory/generated.yml \
+  --ask-become-pass
 ```
 
