@@ -19,7 +19,7 @@
 - [Шаг 2. Запуск плейбука установки k3s в Docker](#шаг-2-запуск-плейбука-установки-k3s-в-docker)
 - [Шаг 3. Запуск плейбука получения kubeconfig в Docker](#шаг-3-запуск-плейбука-получения-kubeconfig-в-docker)
 - [Шаг 4. Запуск плейбука установки ArgoCD в Docker](#шаг-4-запуск-плейбука-установки-argocd-в-docker)
-- [Полный цикл одной командой и сворачивание](#полный-цикл-одной-командой-и-сворачивание)
+- [Полный цикл по шагам и сворачивание](#полный-цикл-по-шагам-и-сворачивание)
 - [Управление ВМ через `yc` (без Docker)](#управление-вм-через-yc-без-docker)
 - [Сводка: образы и обёртки](#сводка-образы-и-обёртки)
 
@@ -184,11 +184,13 @@ tf -chdir=terraform plan
 tf -chdir=terraform apply
 ```
 
-То же самое делают скрипт `scripts/tf-docker.sh` и Makefile с флагом `TF_DOCKER=1`:
+Те же команды доступны как скрипт `scripts/tf-docker.sh` (он подставляет все
+вольюмы и переменные `YC_*` за вас):
 
 ```bash
-make tf-plan  TF_DOCKER=1
-make tf-apply TF_DOCKER=1
+scripts/tf-docker.sh -chdir=terraform init
+scripts/tf-docker.sh -chdir=terraform plan
+scripts/tf-docker.sh -chdir=terraform apply
 ```
 
 **После успешного `apply`:**
@@ -203,7 +205,7 @@ make tf-apply TF_DOCKER=1
 ```bash
 tf -chdir=terraform output
 # или
-make tf-output TF_DOCKER=1
+scripts/tf-docker.sh -chdir=terraform output
 ```
 
 Запишите публичный IP сервера `cp1` — он понадобится на шаге 3.
@@ -252,13 +254,16 @@ k3s server и agents, Calico, ingress-nginx, local-path и smoke-тест кла
 - `ANSIBLE_CONFIG` задан явно: смонтированный каталог считается world-writable,
   и без этого Ansible проигнорировал бы `ansible.cfg`.
 
-Альтернативы длинной команды — скрипт `scripts/ansible-docker.sh` и Makefile с
-флагом `ANSIBLE_DOCKER=1`:
+Альтернатива длинной команде — скрипт `scripts/ansible-docker.sh`. Коллекции и
+`netaddr` ставятся в репозиторий один раз (`.ansible-deps` переживает запуски):
 
 ```bash
-make deps  ANSIBLE_DOCKER=1                                   # коллекции + netaddr в ./.ansible-deps
-make deploy ANSIBLE_DOCKER=1 INVENTORY=inventory/generated.yml
-make smoke  ANSIBLE_DOCKER=1 INVENTORY=inventory/generated.yml
+scripts/ansible-docker.sh ansible-galaxy collection install -r collections/requirements.yml
+scripts/ansible-docker.sh python3 -m pip install \
+  --target=/workspace/.ansible-deps --break-system-packages -q netaddr
+
+scripts/ansible-docker.sh ansible-playbook playbooks/site.yml -i inventory/generated.yml --ask-become-pass
+scripts/ansible-docker.sh ansible-playbook playbooks/smoke.yml -i inventory/generated.yml --ask-become-pass
 ```
 
 Проверка кластера (smoke-тест) включена в `site.yml`; отдельно её можно запустить
@@ -361,10 +366,10 @@ docker run --rm -it \
   (nginx) из публичного GitHub-репозитория `argocd_repo_url`;
 - ждёт статуса Application `Synced/Healthy`.
 
-Альтернатива — Makefile:
+Тот же запуск — скриптом:
 
 ```bash
-make argocd ANSIBLE_DOCKER=1 INVENTORY=inventory/generated.yml BECOME_ARGS=
+scripts/ansible-docker.sh ansible-playbook playbooks/argocd.yml -i inventory/generated.yml
 ```
 
 Проверка результата:
@@ -383,16 +388,17 @@ kubectl --context k3s-ansible -n argocd get app demo
 > `-e argocd_app_target_revision=<ветка-or-коммит>`. По умолчанию используется
 > `HEAD` ветки по умолчанию.
 
-## Полный цикл одной командой и сворачивание
+## Полный цикл по шагам и сворачивание
 
-Для удобства все шаги можно выполнить Makefile-цепочкой (каждый шаг ждёт
-завершения предыдущего):
+Все шаги выполняются последовательно, каждый ждёт завершения предыдущего:
 
 ```bash
-make tf-apply TF_DOCKER=1                                          # шаг 1
-make deploy ANSIBLE_DOCKER=1 INVENTORY=inventory/generated.yml     # шаг 2
+scripts/tf-docker.sh -chdir=terraform apply                                 # шаг 1
+scripts/ansible-docker.sh ansible-playbook playbooks/site.yml \
+  -i inventory/generated.yml --ask-become-pass                             # шаг 2
 # шаг 3 — команда из раздела «Получение kubeconfig» (нужен публичный IP)
-make argocd ANSIBLE_DOCKER=1 INVENTORY=inventory/generated.yml BECOME_ARGS=   # шаг 4
+scripts/ansible-docker.sh ansible-playbook playbooks/argocd.yml \
+  -i inventory/generated.yml                                               # шаг 4
 ```
 
 Сворачивание инфраструктуры — из Docker, тем же способом, что и apply:
@@ -401,7 +407,7 @@ make argocd ANSIBLE_DOCKER=1 INVENTORY=inventory/generated.yml BECOME_ARGS=   # 
 # через shell-функцию tf() из шага 1 или напрямую:
 tf -chdir=terraform destroy -auto-approve
 # либо
-make tf-destroy TF_DOCKER=1 TF_ARGS=-auto-approve
+scripts/tf-docker.sh -chdir=terraform destroy -auto-approve
 ```
 
 Это удалит все 7 ресурсов (3 ВМ, VPC, subnet, security group; `inventory/generated.yml`
@@ -450,10 +456,10 @@ yc compute instance get k3s-cp1 | grep -E 'status|name|zone_id'
 
 ## Сводка: образы и обёртки
 
-| Инструмент | Образ | Скрипт | Makefile |
-|---|---|---|---|
-| Terraform | `hashicorp/terraform:1.9.8` | `scripts/tf-docker.sh` | `make tf-* TF_DOCKER=1` |
-| Ansible | `willhallonline/ansible:2.20-alpine-3.24` | `scripts/ansible-docker.sh` | `make deploy/smoke/argocd ANSIBLE_DOCKER=1` |
+| Инструмент | Образ | Скрипт |
+|---|---|---|
+| Terraform | `hashicorp/terraform:1.9.8` | `scripts/tf-docker.sh` |
+| Ansible | `willhallonline/ansible:2.20-alpine-3.24` | `scripts/ansible-docker.sh` |
 
 Подробности конфигурации Terraform — в [`terraform_readme.md`](terraform_readme.md),
 полное описание плейбуков и ролей — в [`README.md`](../../README.md).
