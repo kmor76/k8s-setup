@@ -307,21 +307,17 @@ make argocd INVENTORY=inventory/generated.yml BECOME_ARGS=
   (UI по HTTP, без TLS-редиректа);
 - задаёт пароль администратора: bcrypt-хеш кладётся в `argocd-secret`
   (генерируется через `htpasswd` из значения `argocd_admin_password`);
-- регистрирует Git-репозиторий: логин и пароль
-  (`argocd_repo_username`, `argocd_repo_password`) помещаются в Secret
-  `argocd-repo-creds` для доступа по HTTPS;
 - создаёт демо-Application `demo`, который синхронизирует `argocd/apps/demo`
-  (nginx Deployment + Service в namespace `demo`) из этого репозитория и
-  ждёт статуса `Synced/Healthy`.
+  (nginx Deployment + Service в namespace `demo`) из публичного
+  GitHub-репозитория `argocd_repo_url`
+  (`https://github.com/kmor76/k8s-setup.git`) и ждёт статуса `Synced/Healthy`.
+  Репозиторий публичный, поэтому креды для доступа к нему не нужны.
 
 Требуется:
 
 - `argocd_admin_password` в инвентаре — для `inventory/generated.yml`
   задаётся в `terraform.tfvars` (`argocd_admin_password`), иначе плейбук
   завершится с ошибкой;
-- доступ к Git-репозиторию по HTTPS: `argocd_repo_username` и
-  `argocd_repo_password` в инвентаре (для `inventory/generated.yml`
-  задаются в `terraform.tfvars`), иначе плейбук завершится с ошибкой;
 - порт NodePort (`argocd_server_nodeport`, по умолчанию `30090`) открыт:
   security group открывает его из значения `inventory/sample.yml`, role
   `prereq` — в UFW/firewalld.

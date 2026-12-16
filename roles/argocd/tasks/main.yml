@@ -4,11 +4,8 @@
     that:
       - argocd_admin_password | length > 0
       - argocd_repo_url | length > 0
-      - argocd_repo_username | length > 0
-      - argocd_repo_password | length > 0
     fail_msg: >-
-      argocd_admin_password, argocd_repo_url, argocd_repo_username and
-      argocd_repo_password must be set in the inventory.
+      argocd_admin_password and argocd_repo_url must be set in the inventory.
 
 - name: Install apache2-utils for the htpasswd bcrypt generator
   ansible.builtin.apt:

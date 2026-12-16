@@ -35,8 +35,6 @@ locals {
     ansible_ssh_private_key_file = pathexpand(var.ssh_private_key_path)
     argocd_admin_password        = var.argocd_admin_password
     argocd_repo_url              = var.argocd_repo_url
-    argocd_repo_username         = var.argocd_repo_username
-    argocd_repo_password         = var.argocd_repo_password
 
     # Nodes talk to the API over the private network; the public address is
     # added to tls-san so kubectl can still be used from outside the VPC.
