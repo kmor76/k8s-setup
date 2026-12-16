@@ -30,11 +30,11 @@
 | Требование | Детали |
 |---|---|
 | [Docker](https://docs.docker.com/engine/install/) | любой поддерживаемый вариант (Docker Engine, Docker Desktop); версия не принципиальна |
-| Terraform / Ansible | **не нужны** — запускаются в образах `hashicorp/terraform:1.9.8` и `willhallonline/ansible:latest` (образы скачиваются автоматически при первом запуске) |
+| Terraform / Ansible | **не нужны** — запускаются в образах `hashicorp/terraform:1.9.8` и `willhallonline/ansible:2.20-alpine-3.24` (образы скачиваются автоматически при первом запуске) |
 | Yandex Cloud CLI (`yc`) | нужен только для получения OAuth-токена; если его нет — принимательский токен кластера Yandex Cloud (получается по инструкции Yandex) можно подставить в `YC_TOKEN` вручную |
 | SSH-ключи | пара `~/.ssh/id_ed25519(.pub)` по умолчанию; публичный ключ Terraform ставит на ВМ, приватный использует Ansible для подключения к узлам |
 | `~/.terraformrc` | конфигурация с зеркалом провайдера `yandex-cloud/yandex`; без неё `terraform init` в контейнере не найдёт провайдера. Монтируется в контейнер по хостовому пути (`"$HOME/.terraformrc"`, см. шаг 1). Пример — `terraform/.terraformrc.example`: скопируйте его в `~/.terraformrc` |
-| Доступ к Git-репозиторию по HTTPS | логин и пароль (`argocd_repo_username`, `argocd_repo_password`) должны иметь доступ к репозиторию `argocd_repo_url` (по умолчанию `https://gitflic.ru/project/kmor76/k8s-setup.git`) |
+| Доступ к Git-репозиторию ArgoCD | не требуется: демо-приложение синхронизируется из публичного репозитория `argocd_repo_url` (по умолчанию `https://github.com/kmor76/k8s-setup.git`) по HTTPS без кредов |
 
 ### Переменные окружения (для Terraform)
 
@@ -79,12 +79,12 @@ $EDITOR terraform/terraform.tfvars
 | `server_preemptible`, `agent_preemptible` | `true` | прерываемые ВМ (дешевле, но облако может их остановить) |
 | `use_static_public_ips` | `true` | статические публичные IP по умолчанию: зарезервированный адрес переживает перезапуск/пересоздание ВМ (динамический IP может «утечь», и узел станет недоступен по старому адресу). Расходует квоту `vpc.externalStaticAddresses.count`; с `deletion_protection` переживает `terraform destroy` |
 | `argocd_admin_password` | `""` | пароль администратора ArgoCD; записывается в `inventory/generated.yml`. **Задайте его до шага 4**, иначе плейбук ArgoCD завершится с ошибкой |
-| `argocd_repo_username` / `argocd_repo_password` | — (обязательные) | доступ к Git-репозиторию ArgoCD по HTTPS; записываются в `inventory/generated.yml`. **Задайте их до шага 4**, иначе плейбук ArgoCD завершится с ошибкой |
+| `argocd_repo_url` | `https://github.com/kmor76/k8s-setup.git` | публичный Git-репозиторий, из которого ArgoCD синхронизирует демо-приложение; записывается в `inventory/generated.yml`. Креды не нужны |
 | `allowed_ssh_cidrs`, `allowed_api_cidrs`, `allowed_nodeport_cidrs` | `["0.0.0.0/0"]` | CIDR для SSH, k3s API и NodePort (для безопасности стоит ограничить) |
 
 **2. `inventory/sample.yml`** — единый источник общих переменных Ansible.
 Terraform читает его и генерирует `inventory/generated.yml`, переопределяя только
-адреса, пользователя, путь к ключу, пароль ArgoCD и доступ к Git-репозиторию.
+адреса, пользователя, путь к ключу, пароль ArgoCD и URL Git-репозитория.
 Здесь настраиваются:
 
 | Переменная | Значение по умолчанию | Описание |
@@ -92,7 +92,7 @@ Terraform читает его и генерирует `inventory/generated.yml`,
 | `k3s_version` | `v1.37.2+k3s1` | версия k3s |
 | `cni`, `ingress_*_nodeport` | `calico`, `30080`/`30443` | CNI и NodePort ingress-nginx |
 | `argocd_namespace`, `argocd_version`, `argocd_server_nodeport` | `argocd`, `v3.6.1`, `30090` | настройки ArgoCD |
-| `argocd_repo_url`, `argocd_repo_username`, `argocd_repo_password` | `https://gitflic.ru/project/kmor76/k8s-setup.git`, `andriano`, `""` | Git-репозиторий для демо-приложения и доступ к нему по HTTPS |
+| `argocd_repo_url` | `https://github.com/kmor76/k8s-setup.git` | публичный Git-репозиторий для демо-приложения (креды не нужны) |
 | `argocd_app_name`, `argocd_app_path`, `argocd_app_namespace` | `demo`, `argocd/apps/demo`, `demo` | демо-Application |
 | `fetch_kubeconfig` | `true` | доставлять kubeconfig на control node (см. шаг 3) |
 
@@ -194,6 +194,10 @@ make tf-apply TF_DOCKER=1
 **После успешного `apply`:**
 - создан инвентарь `inventory/generated.yml` (сервер `cp1`, агенты `w1`, `w2`;
   переменные общего назначения взяты из `inventory/sample.yml`);
+- файл получает права `0666` явным `chmod` (ресурс
+  `terraform_data.inventory_permissions`), поэтому его можно свободно
+  редактировать на хосте, хотя владельцем остаётся root: `local_file` не
+  меняет права существующего файла, а режим при создании обрезается umask;
 - публичные адреса ВМ можно посмотреть:
 
 ```bash
@@ -217,7 +221,7 @@ docker run --rm -it \
   -v "$(pwd)":"$(pwd)" \
   -v "$HOME/.ssh/":"$HOME/.ssh/" \
   -e ANSIBLE_CONFIG="$(pwd)/ansible.cfg" \
-  willhallonline/ansible:latest \
+  willhallonline/ansible:2.20-alpine-3.24 \
   sh -c "pip install --break-system-packages --quiet netaddr && ansible-playbook playbooks/site.yml -i inventory/generated.yml"
 ```
 
@@ -237,7 +241,7 @@ k3s server и agents, Calico, ingress-nginx, local-path и smoke-тест кла
     -v "$(pwd)":"$(pwd)" \
     -v "$HOME/.ssh/":"$HOME/.ssh/" \
     -e ANSIBLE_CONFIG="$(pwd)/ansible.cfg" \
-    willhallonline/ansible:latest \
+    willhallonline/ansible:2.20-alpine-3.24 \
     sh -c "pip install --break-system-packages --quiet netaddr && ansible-playbook playbooks/site.yml -i inventory/generated.yml" < /dev/null
   ```
 
@@ -289,7 +293,7 @@ docker run --rm -it -u 0 \
   -v "$HOME/.ssh/":"$HOME/.ssh/" \
   -v "$HOME/.kube":/root/.kube \
   -e ANSIBLE_CONFIG="$(pwd)/ansible.cfg" \
-  willhallonline/ansible:latest \
+  willhallonline/ansible:2.20-alpine-3.24 \
   sh -c "apk add --no-cache kubectl >/dev/null && pip install --break-system-packages --quiet netaddr && \
     ansible-playbook playbooks/site.yml -i inventory/generated.yml --tags kubeconfig \
     -e fetch_kubeconfig=true -e api_endpoint=$CP1_IP && \
@@ -325,7 +329,7 @@ docker run --rm -it \
   -v "$(pwd)":"$(pwd)" \
   -v "$HOME/.ssh/":"$HOME/.ssh/" \
   -e ANSIBLE_CONFIG="$(pwd)/ansible.cfg" \
-  willhallonline/ansible:latest \
+  willhallonline/ansible:2.20-alpine-3.24 \
   sh -c "pip install --break-system-packages --quiet netaddr && ansible-playbook playbooks/argocd.yml -i inventory/generated.yml"
 ```
 
@@ -341,13 +345,9 @@ docker run --rm -it \
     -e argocd_admin_password='ваш-пароль'"
   ```
 
-- **Доступ к репозиторию по HTTPS**: `argocd_repo_username` и
-  `argocd_repo_password` должны быть непустыми — по ним ArgoCD клонирует
-  `argocd_repo_url` (по умолчанию
-  `https://gitflic.ru/project/kmor76/k8s-setup.git`). Задайте их в
-  `terraform/terraform.tfvars` до `terraform apply` (тогда они попадут в
-  `inventory/generated.yml`) либо передайте прямо при запуске:
-  `-e argocd_repo_username='логин' -e argocd_repo_password='пароль'`.
+- **Репозиторий демо-приложения**: `argocd_repo_url` по умолчанию указывает на
+  публичный репозиторий `https://github.com/kmor76/k8s-setup.git`, доступ по
+  HTTPS без кредов. Менять ничего не нужно.
 - **Порт NodePort `30090`** открыт: security group открывает его автоматически
   (из значений `inventory/sample.yml`).
 
@@ -357,9 +357,8 @@ docker run --rm -it \
 - переводит сервис `argocd-server` в NodePort и включает `server.insecure` (UI по
   HTTP, без TLS-редиректа);
 - задаёт пароль администратора (bcrypt-хеш в Secret `argocd-secret`);
-- регистрирует Git-репозиторий (Secret `argocd-repo-creds` с логином и паролем
-  для HTTPS) и создаёт демо-Application `demo`, который разворачивает
-  `argocd/apps/demo` (nginx);
+- создаёт демо-Application `demo`, который разворачивает `argocd/apps/demo`
+  (nginx) из публичного GitHub-репозитория `argocd_repo_url`;
 - ждёт статуса Application `Synced/Healthy`.
 
 Альтернатива — Makefile:
@@ -454,7 +453,7 @@ yc compute instance get k3s-cp1 | grep -E 'status|name|zone_id'
 | Инструмент | Образ | Скрипт | Makefile |
 |---|---|---|---|
 | Terraform | `hashicorp/terraform:1.9.8` | `scripts/tf-docker.sh` | `make tf-* TF_DOCKER=1` |
-| Ansible | `willhallonline/ansible:latest` | `scripts/ansible-docker.sh` | `make deploy/smoke/argocd ANSIBLE_DOCKER=1` |
+| Ansible | `willhallonline/ansible:2.20-alpine-3.24` | `scripts/ansible-docker.sh` | `make deploy/smoke/argocd ANSIBLE_DOCKER=1` |
 
 Подробности конфигурации Terraform — в [`terraform_readme.md`](terraform_readme.md),
 полное описание плейбуков и ролей — в [`README.md`](../../README.md).

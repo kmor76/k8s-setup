@@ -25,7 +25,7 @@ endif
 
 # Docker image for the Ansible runner.
 DOCKER ?= docker
-ANSIBLE_IMAGE ?= willhallonline/ansible:latest
+ANSIBLE_IMAGE ?= willhallonline/ansible:2.20-alpine-3.24
 
 TF_DIR := terraform
 TF_ARGS ?=

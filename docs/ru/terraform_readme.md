@@ -73,9 +73,7 @@ make deploy INVENTORY=inventory/generated.yml BECOME_ARGS=
 | `agent_preemptible` | `true` | Preemptible agents |
 | `use_static_public_ips` | `true` | Reserve static public IPs (default; keeps IPs across VM restarts) |
 | `argocd_admin_password` | `""` | ArgoCD admin password written to the generated inventory |
-| `argocd_repo_url` | `https://gitflic.ru/project/kmor76/k8s-setup.git` | Git repository ArgoCD syncs from (HTTPS), written to the generated inventory |
-| `argocd_repo_username` | — (required) | Username for the ArgoCD Git repository, written to the generated inventory |
-| `argocd_repo_password` | — (required) | Password for the ArgoCD Git repository, written to the generated inventory |
+| `argocd_repo_url` | `https://github.com/kmor76/k8s-setup.git` | Public Git repository ArgoCD syncs the demo Application from (HTTPS, no credentials), written to the generated inventory |
 | `allowed_ssh_cidrs` | `["0.0.0.0/0"]` | CIDRs allowed to use SSH |
 | `allowed_api_cidrs` | `["0.0.0.0/0"]` | CIDRs allowed to use the k3s API |
 | `allowed_nodeport_cidrs` | `["0.0.0.0/0"]` | CIDRs allowed to use NodePorts |
@@ -100,6 +98,7 @@ terraform output server_public_ip
 ## Сгенерированный инвентарь
 
 Файл `../inventory/generated.yml` создается Terraform и игнорируется git.
+Он получает права `0666`: при запуске Terraform в Docker файл принадлежит root, и такой режим позволяет редактировать его на хосте обычным пользователем. Права выставляются явным `chmod` в ресурсе `terraform_data.inventory_permissions`: `local_file` не меняет права существующего файла, а режим из `file_permission` при создании обрезается umask.
 Это полный список ресурсов: общие переменные k3s, Calico и ingress-nginx взяты из `../inventory/sample.yml`, а хосты, публичные и частные IP-адреса - из созданных виртуальных машин.
 
 У каждого хоста есть два адреса:

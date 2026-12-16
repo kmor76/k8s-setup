@@ -16,12 +16,9 @@ argocd_server_https_nodeport: 30444
 # argocd-secret and is never stored by the playbook.
 argocd_admin_password: ""
 
-# Git repository that ArgoCD reads (the demo Application uses it). Access is
-# over HTTPS: argocd_repo_username and argocd_repo_password must be set in
-# the inventory; they are placed into the cluster as a repository Secret.
-argocd_repo_url: https://gitflic.ru/project/kmor76/k8s-setup.git
-argocd_repo_username: ""
-argocd_repo_password: ""
+# Git repository that ArgoCD reads (the demo Application uses it). The
+# repository is public and read over HTTPS, so no credentials are needed.
+argocd_repo_url: https://github.com/kmor76/k8s-setup.git
 
 # Demo Application managed by ArgoCD.
 argocd_app_name: demo

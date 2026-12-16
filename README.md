@@ -82,7 +82,7 @@ ANSIBLE_CONFIG=./ansible.cfg make deploy INVENTORY=inventory/generated.yml
 
 ANSIBLE_CONFIG=./ansible.cfg make smoke INVENTORY=inventory/generated.yml
 
-# Для установки Argo CD использовать следующую команду, предварительно указав токен, юзера и пароль Argo в generated.yml
+# Для установки Argo CD использовать следующую команду, предварительно указав пароль Argo в generated.yml
 ANSIBLE_CONFIG=./ansible.cfg ANSIBLE_HOST_KEY_CHECKING=False make argocd INVENTORY=inventory/generated.yml BECOME_ARGS=
 ```
 
@@ -90,7 +90,9 @@ ANSIBLE_CONFIG=./ansible.cfg ANSIBLE_HOST_KEY_CHECKING=False make argocd INVENTO
 Или одной командой: `make up` (apply + deploy).   
 
 После `terraform apply` автоматически генерируется
-`inventory/generated.yml`.
+`inventory/generated.yml`. Файл получает права `0666` (выставляются явным
+`chmod`), чтобы его можно было редактировать на хосте, даже если Terraform
+запускался в Docker (в контейнере он работает от root).
 
 Подробности и описание переменных - в [`docs/terraform_readme.md`](/docs/ru/terraform_readme.md).
 
@@ -188,7 +190,7 @@ ansible-playbook playbooks/site.yml -i inventory/prod.yml --ask-become-pass
 ### Запуск Ansible в Docker (без установки Ansible)
 
 Если Ansible не установлен на машине, достаточно Docker — плейбуки
-выполняются внутри образа `willhallonline/ansible:latest` (ansible-core 2.21).
+выполняются внутри образа `willhallonline/ansible:2.20-alpine-3.24` (ansible-core 2.20).
 Команда запускается из корня репозитория: она монтирует репозиторий и SSH-ключи
 (по тому же пути, что записан в `inventory/generated.yml`), принудительно
 подключает `ansible.cfg` и перед запуском доустанавливает `netaddr`
@@ -200,7 +202,7 @@ docker run --rm -it \
   -v "$(pwd)":"$(pwd)" \
   -v "$HOME/.ssh/":"$HOME/.ssh/" \
   -e ANSIBLE_CONFIG="$(pwd)/ansible.cfg" \
-  willhallonline/ansible:latest \
+  willhallonline/ansible:2.20-alpine-3.24 \
   sh -c "pip install --break-system-packages --quiet netaddr && ansible-playbook playbooks/site.yml -i inventory/generated.yml"
 ```
 
@@ -307,21 +309,17 @@ make argocd INVENTORY=inventory/generated.yml BECOME_ARGS=
   (UI по HTTP, без TLS-редиректа);
 - задаёт пароль администратора: bcrypt-хеш кладётся в `argocd-secret`
   (генерируется через `htpasswd` из значения `argocd_admin_password`);
-- регистрирует Git-репозиторий: логин и пароль
-  (`argocd_repo_username`, `argocd_repo_password`) помещаются в Secret
-  `argocd-repo-creds` для доступа по HTTPS;
 - создаёт демо-Application `demo`, который синхронизирует `argocd/apps/demo`
-  (nginx Deployment + Service в namespace `demo`) из этого репозитория и
-  ждёт статуса `Synced/Healthy`.
+  (nginx Deployment + Service в namespace `demo`) из публичного
+  GitHub-репозитория `argocd_repo_url`
+  (`https://github.com/kmor76/k8s-setup.git`) и ждёт статуса `Synced/Healthy`.
+  Репозиторий публичный, поэтому креды для доступа к нему не нужны.
 
 Требуется:
 
 - `argocd_admin_password` в инвентаре — для `inventory/generated.yml`
   задаётся в `terraform.tfvars` (`argocd_admin_password`), иначе плейбук
   завершится с ошибкой;
-- доступ к Git-репозиторию по HTTPS: `argocd_repo_username` и
-  `argocd_repo_password` в инвентаре (для `inventory/generated.yml`
-  задаются в `terraform.tfvars`), иначе плейбук завершится с ошибкой;
 - порт NodePort (`argocd_server_nodeport`, по умолчанию `30090`) открыт:
   security group открывает его из значения `inventory/sample.yml`, role
   `prereq` — в UFW/firewalld.

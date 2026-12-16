@@ -39,20 +39,6 @@ stringData:
   admin.password: "{{ argocd_admin_bcrypt }}"
   admin.passwordMtime: "{{ argocd_admin_mtime }}"
 ---
-apiVersion: v1
-kind: Secret
-metadata:
-  name: argocd-repo-creds
-  namespace: "{{ argocd_namespace }}"
-  labels:
-    argocd.argoproj.io/secret-type: repository
-stringData:
-  type: git
-  url: "{{ argocd_repo_url }}"
-  project: default
-  username: "{{ argocd_repo_username }}"
-  password: "{{ argocd_repo_password }}"
----
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:

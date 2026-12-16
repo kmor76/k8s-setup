@@ -160,14 +160,7 @@ variable "allowed_nodeport_cidrs" {
 }
 
 variable "argocd_repo_url" {
-  type    = string
-  default = "https://gitflic.ru/project/kmor76/k8s-setup.git"
-}
-variable "argocd_repo_username" {
-  type      = string
-  sensitive = true
-}
-variable "argocd_repo_password" {
-  type      = string
-  sensitive = true
+  description = "Public Git repository ArgoCD syncs the demo Application from."
+  type        = string
+  default     = "https://github.com/kmor76/k8s-setup.git"
 }
