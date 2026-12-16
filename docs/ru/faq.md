@@ -69,6 +69,13 @@ docker run --rm -it \
   реестру Terraform и версию провайдера в `versions.tf`.
 - **`Недопустимый индекс` для `yandex_vpc_address`.** Убедитесь, что
   параметр `use_static_public_ips` согласован между этапами планирования и применения.
+- **`inventory/generated.yml` остаётся `root:root 644`.** `local_file` не
+  меняет права существующего файла, а режим из `file_permission` при создании
+  обрезается umask контейнера. Права выставляет ресурс
+  `terraform_data.inventory_permissions` явным `chmod` при создании и при
+  каждом изменении инвентаря. Если права сброшены вручную, повторите chmod:
+  `terraform apply -replace=terraform_data.inventory_permissions` (или
+  `sudo chmod 666 inventory/generated.yml`).
 - **Ansible не может подключиться.** Проверьте `terraform output nodes`, правила для групп безопасности и соответствие `ssh_user` ключу, установленному на виртуальных машинах.
 - **`kubectl` работает только внутри VPC.** В сгенерированном инвентарном списке в качестве `api_endpoint` используется частный IP-адрес. Используйте публичный IP-адрес с соответствующим
   `tls-san` или подключитесь через SSH-туннель.
