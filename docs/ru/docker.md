@@ -30,7 +30,7 @@
 | Требование | Детали |
 |---|---|
 | [Docker](https://docs.docker.com/engine/install/) | любой поддерживаемый вариант (Docker Engine, Docker Desktop); версия не принципиальна |
-| Terraform / Ansible | **не нужны** — запускаются в образах `hashicorp/terraform:1.9.8` и `willhallonline/ansible:latest` (образы скачиваются автоматически при первом запуске) |
+| Terraform / Ansible | **не нужны** — запускаются в образах `hashicorp/terraform:1.9.8` и `willhallonline/ansible:2.20-alpine-3.24` (образы скачиваются автоматически при первом запуске) |
 | Yandex Cloud CLI (`yc`) | нужен только для получения OAuth-токена; если его нет — принимательский токен кластера Yandex Cloud (получается по инструкции Yandex) можно подставить в `YC_TOKEN` вручную |
 | SSH-ключи | пара `~/.ssh/id_ed25519(.pub)` по умолчанию; публичный ключ Terraform ставит на ВМ, приватный использует Ansible для подключения к узлам |
 | `~/.terraformrc` | конфигурация с зеркалом провайдера `yandex-cloud/yandex`; без неё `terraform init` в контейнере не найдёт провайдера. Монтируется в контейнер по хостовому пути (`"$HOME/.terraformrc"`, см. шаг 1). Пример — `terraform/.terraformrc.example`: скопируйте его в `~/.terraformrc` |
@@ -220,7 +220,7 @@ docker run --rm -it \
   -v "$(pwd)":"$(pwd)" \
   -v "$HOME/.ssh/":"$HOME/.ssh/" \
   -e ANSIBLE_CONFIG="$(pwd)/ansible.cfg" \
-  willhallonline/ansible:latest \
+  willhallonline/ansible:2.20-alpine-3.24 \
   sh -c "pip install --break-system-packages --quiet netaddr && ansible-playbook playbooks/site.yml -i inventory/generated.yml"
 ```
 
@@ -240,7 +240,7 @@ k3s server и agents, Calico, ingress-nginx, local-path и smoke-тест кла
     -v "$(pwd)":"$(pwd)" \
     -v "$HOME/.ssh/":"$HOME/.ssh/" \
     -e ANSIBLE_CONFIG="$(pwd)/ansible.cfg" \
-    willhallonline/ansible:latest \
+    willhallonline/ansible:2.20-alpine-3.24 \
     sh -c "pip install --break-system-packages --quiet netaddr && ansible-playbook playbooks/site.yml -i inventory/generated.yml" < /dev/null
   ```
 
@@ -292,7 +292,7 @@ docker run --rm -it -u 0 \
   -v "$HOME/.ssh/":"$HOME/.ssh/" \
   -v "$HOME/.kube":/root/.kube \
   -e ANSIBLE_CONFIG="$(pwd)/ansible.cfg" \
-  willhallonline/ansible:latest \
+  willhallonline/ansible:2.20-alpine-3.24 \
   sh -c "apk add --no-cache kubectl >/dev/null && pip install --break-system-packages --quiet netaddr && \
     ansible-playbook playbooks/site.yml -i inventory/generated.yml --tags kubeconfig \
     -e fetch_kubeconfig=true -e api_endpoint=$CP1_IP && \
@@ -328,7 +328,7 @@ docker run --rm -it \
   -v "$(pwd)":"$(pwd)" \
   -v "$HOME/.ssh/":"$HOME/.ssh/" \
   -e ANSIBLE_CONFIG="$(pwd)/ansible.cfg" \
-  willhallonline/ansible:latest \
+  willhallonline/ansible:2.20-alpine-3.24 \
   sh -c "pip install --break-system-packages --quiet netaddr && ansible-playbook playbooks/argocd.yml -i inventory/generated.yml"
 ```
 
@@ -452,7 +452,7 @@ yc compute instance get k3s-cp1 | grep -E 'status|name|zone_id'
 | Инструмент | Образ | Скрипт | Makefile |
 |---|---|---|---|
 | Terraform | `hashicorp/terraform:1.9.8` | `scripts/tf-docker.sh` | `make tf-* TF_DOCKER=1` |
-| Ansible | `willhallonline/ansible:latest` | `scripts/ansible-docker.sh` | `make deploy/smoke/argocd ANSIBLE_DOCKER=1` |
+| Ansible | `willhallonline/ansible:2.20-alpine-3.24` | `scripts/ansible-docker.sh` | `make deploy/smoke/argocd ANSIBLE_DOCKER=1` |
 
 Подробности конфигурации Terraform — в [`terraform_readme.md`](terraform_readme.md),
 полное описание плейбуков и ролей — в [`README.md`](../../README.md).

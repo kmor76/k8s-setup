@@ -18,7 +18,7 @@ docker run --rm -it \
   -v "$(pwd)":"$(pwd)" \
   -v "$HOME/.ssh/":"$HOME/.ssh/" \
   -e ANSIBLE_CONFIG="$(pwd)/ansible.cfg" \
-  willhallonline/ansible:latest \
+  willhallonline/ansible:2.20-alpine-3.24 \
   sh -c "pip install --break-system-packages --quiet netaddr && ansible-playbook playbooks/site.yml -i inventory/generated.yml"
 ```
 - Пользователь `deploy`, создаваемый Terraform, имеет passwordless sudo, поэтому
@@ -113,7 +113,7 @@ docker run --rm -it -u 0 \
   -v "$HOME/.ssh/":"$HOME/.ssh/" \
   -v "$HOME/.kube":/root/.kube \
   -e ANSIBLE_CONFIG="$(pwd)/ansible.cfg" \
-  willhallonline/ansible:latest \
+  willhallonline/ansible:2.20-alpine-3.24 \
   sh -c "apk add --no-cache kubectl >/dev/null && pip install --break-system-packages --quiet netaddr && \
     ansible-playbook playbooks/site.yml -i inventory/generated.yml --tags kubeconfig \
     -e fetch_kubeconfig=true -e api_endpoint=$CP1_IP && \
@@ -170,7 +170,7 @@ docker run --rm -it \
   -v "$(pwd)":"$(pwd)" \
   -v "$HOME/.ssh/":"$HOME/.ssh/" \
   -e ANSIBLE_CONFIG="$(pwd)/ansible.cfg" \
-  willhallonline/ansible:latest \
+  willhallonline/ansible:2.20-alpine-3.24 \
   sh -c "pip install --break-system-packages --quiet netaddr && ansible-playbook playbooks/argocd.yml -i inventory/generated.yml"
 ```
 
@@ -183,7 +183,7 @@ docker run --rm -it \
   -v "$(pwd)":"$(pwd)" \
   -v "$HOME/.ssh/":"$HOME/.ssh/" \
   -e ANSIBLE_CONFIG="$(pwd)/ansible.cfg" \
-  willhallonline/ansible:latest \
+  willhallonline/ansible:2.20-alpine-3.24 \
   sh -c "pip install --break-system-packages --quiet netaddr && ansible-playbook playbooks/site.yml -i inventory/generated.yml"
 ```
 

@@ -190,7 +190,7 @@ ansible-playbook playbooks/site.yml -i inventory/prod.yml --ask-become-pass
 ### Запуск Ansible в Docker (без установки Ansible)
 
 Если Ansible не установлен на машине, достаточно Docker — плейбуки
-выполняются внутри образа `willhallonline/ansible:latest` (ansible-core 2.21).
+выполняются внутри образа `willhallonline/ansible:2.20-alpine-3.24` (ansible-core 2.20).
 Команда запускается из корня репозитория: она монтирует репозиторий и SSH-ключи
 (по тому же пути, что записан в `inventory/generated.yml`), принудительно
 подключает `ansible.cfg` и перед запуском доустанавливает `netaddr`
@@ -202,7 +202,7 @@ docker run --rm -it \
   -v "$(pwd)":"$(pwd)" \
   -v "$HOME/.ssh/":"$HOME/.ssh/" \
   -e ANSIBLE_CONFIG="$(pwd)/ansible.cfg" \
-  willhallonline/ansible:latest \
+  willhallonline/ansible:2.20-alpine-3.24 \
   sh -c "pip install --break-system-packages --quiet netaddr && ansible-playbook playbooks/site.yml -i inventory/generated.yml"
 ```
 

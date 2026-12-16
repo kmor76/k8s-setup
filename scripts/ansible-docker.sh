@@ -24,13 +24,13 @@
 #   scripts/ansible-docker.sh ansible-galaxy collection list
 #
 # Overrides:
-#   ANSIBLE_IMAGE            docker image (default: willhallonline/ansible:latest)
+#   ANSIBLE_IMAGE            docker image (default: willhallonline/ansible:2.20-alpine-3.24)
 #   ANSIBLE_DOCKER_USER      "uid:gid" to run as (default: 1000:1000)
 #   DOCKER                   docker binary (default: docker)
 
 set -euo pipefail
 
-IMAGE="${ANSIBLE_IMAGE:-willhallonline/ansible:latest}"
+IMAGE="${ANSIBLE_IMAGE:-willhallonline/ansible:2.20-alpine-3.24}"
 DOCKER="${DOCKER:-docker}"
 RUN_USER="${ANSIBLE_DOCKER_USER:-1000:1000}"
 
