@@ -82,7 +82,7 @@ ANSIBLE_CONFIG=./ansible.cfg make deploy INVENTORY=inventory/generated.yml
 
 ANSIBLE_CONFIG=./ansible.cfg make smoke INVENTORY=inventory/generated.yml
 
-# Для установки Argo CD использовать следующую команду, предварительно указав токен, юзера и пароль Argo в generated.yml
+# Для установки Argo CD использовать следующую команду, предварительно указав пароль Argo в generated.yml
 ANSIBLE_CONFIG=./ansible.cfg ANSIBLE_HOST_KEY_CHECKING=False make argocd INVENTORY=inventory/generated.yml BECOME_ARGS=
 ```
 
@@ -90,7 +90,9 @@ ANSIBLE_CONFIG=./ansible.cfg ANSIBLE_HOST_KEY_CHECKING=False make argocd INVENTO
 Или одной командой: `make up` (apply + deploy).   
 
 После `terraform apply` автоматически генерируется
-`inventory/generated.yml`.
+`inventory/generated.yml`. Файл создаётся с правами `0666`, чтобы его можно
+было редактировать на хосте, даже если Terraform запускался в Docker (в
+контейнере он работает от root).
 
 Подробности и описание переменных - в [`docs/terraform_readme.md`](/docs/ru/terraform_readme.md).
 
