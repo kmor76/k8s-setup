@@ -110,6 +110,10 @@ provider_installation {
   }
 }
 ```
+```sh
+cp /mnt/c/Users/$USER/AppData/Roaming/terraform.rc ~/.terraformrc && sed -i 's/\r$//' ~/.terraformrc
+
+```
 Важно, чтобы при выполнении, у вас были отключены программы изменяющие сетевые пакеты, так как это тоже влияет на стабильность.
 
 ## Доставка kubeconfig из контейнера на хостовую машину
