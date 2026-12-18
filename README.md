@@ -70,10 +70,7 @@ yc init
 $Env:YC_TOKEN=$(yc iam create-token --impersonate-service-account-id <service_account_id>)
 $Env:YC_CLOUD_ID=$(yc config get cloud-id)
 $Env:YC_FOLDER_ID=$(yc config get folder-id)
-
-mkdir -p ~/.ssh
-cp /mnt/c/Users/$USER/.ssh/id_ed25519 ~/.ssh/
-chmod 600 ~/.ssh/id_ed25519
+$Env:WSLENV="YC_TOKEN:YC_CLOUD_ID:YC_FOLDER_ID"
 
 wsl -d Ubuntu
 ```
@@ -81,11 +78,16 @@ wsl -d Ubuntu
 Дальше команды выполняются в WSL (Ubuntu) из корня репозитория:
 
 ```bash
+mkdir -p ~/.ssh
+cp /mnt/c/Users/$USER/.ssh/id_ed25519 ~/.ssh/
+chmod 600 ~/.ssh/id_ed25519
+
 scripts/tf-docker.sh -chdir=terraform init
 scripts/tf-docker.sh -chdir=terraform plan
 scripts/tf-docker.sh -chdir=terraform apply
 
 sed -i -E "s|C:[^\"]*id_ed25519|/home/$USER/.ssh/id_ed25519|" inventory/generated.yml
+sed -i 's/\r$//' scripts/*.sh
 
 scripts/ansible-docker.sh ansible-galaxy collection install -r collections/requirements.yml
 scripts/ansible-docker.sh python3 -m pip install \
