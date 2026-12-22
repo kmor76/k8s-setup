@@ -6,6 +6,7 @@
 
 ### Содержание
 - [Что разворачивается](#что-разворачивается)
+- [Quick Start (отдельный файл)](QUICKSTART.md)
 - [Инфраструктура в Yandex Cloud (Terraform)](#инфраструктура-в-yandex-cloud-terraform)
 - [Terraform в Docker](#terraform-в-docker)
 - [Требования](#требования)
@@ -64,7 +65,7 @@ scripts/ansible-docker.sh ansible-playbook playbooks/site.yml -i inventory/gener
 scripts/ansible-docker.sh ansible-playbook playbooks/smoke.yml -i inventory/generated.yml --ask-become-pass
 ```
 Или в Power Shell с использованием WSL
-```bash
+```powershell
 yc init
 
 $Env:YC_TOKEN=$(yc iam create-token --impersonate-service-account-id <service_account_id>)
@@ -103,7 +104,7 @@ scripts/ansible-docker.sh ansible-playbook playbooks/smoke.yml -i inventory/gene
 `chmod`), чтобы его можно было редактировать на хосте, даже если Terraform
 запускался в Docker (в контейнере он работает от root).
 
-Подробности и описание переменных - в [`docs/terraform_readme.md`](/docs/ru/terraform_readme.md).
+Подробности и описание переменных - в [`docs/ru/terraform_readme.md`](/docs/ru/terraform_readme.md).
 
 ## Terraform в Docker
 
@@ -162,19 +163,23 @@ tf -chdir=terraform destroy
 
 **Control node** (машина, откуда запускается установка):
 
-- Docker — единственное обязательное требование: Terraform и Ansible
+- Docker — обязательное требование: Terraform и Ansible
   запускаются в образах `hashicorp/terraform:1.9.8` и
   `willhallonline/ansible:2.20-alpine-3.24`;
-- Yandex Cloud CLI (`yc`) — только для получения OAuth-токена и управления ВМ;
+- Yandex Cloud CLI (`yc`) — для получения токена, `cloud-id` и `folder-id`
+  (установка и `yc init` описаны в [`QUICKSTART.md`](/QUICKSTART.md));
 - SSH-ключи (`~/.ssh/id_ed25519` по умолчанию) и `~/.terraformrc` с зеркалом
-  провайдера (см. `terraform/.terraformrc.example`);
+  провайдера (см. `terraform/.terraformrc.example`); генерация ключей также
+  описана в [`QUICKSTART.md`](/QUICKSTART.md);
 - опционально `ansible-lint` и `yamllint` — для локального линтинга.
 
 **Managed nodes** (server и agents):
 
 - Ubuntu или Debian, доступ в интернет;
 - SSH-доступ по ключу;
-- пользователь с `sudo` (пароль вводится интерактивно);
+- пользователь с `sudo` (у Terraform-инвентаря пользователь `deploy` имеет
+  passwordless sudo — на запрос `BECOME password:` достаточно нажать Enter;
+  для ручного инвентаря пароль может потребоваться);
 - swap выключен (роль `prereq` не включает swap автоматически);
 - открытые порты, если используется UFW/firewalld — роль `prereq` настраивает
   их автоматически при `manage_firewall: true`.
@@ -264,7 +269,7 @@ scripts/ansible-docker.sh ansible-playbook playbooks/site.yml -i inventory/prod.
 
 ## Что происходит при `site.yml`
 
-1. `prereq` — пакеты, sysctl, проверка swap, порты firewall.
+1. `prereq` — пакеты, sysctl, порты firewall.
 2. `k3s_server` — установка k3s с `flannel-backend=none`,
    `disable-network-policy` и отключённым Traefik.
 3. `k3s_agent` — установка и join worker-узлов.
@@ -287,13 +292,17 @@ ssh -t deploy@10.0.0.10 kubectl get nodes
 ```
 
 Чтобы получить kubeconfig на control node, перезапустите `site.yml` с тегом
-`kubeconfig` (значение `fetch_kubeconfig` по умолчанию уже `true`). В контейнере
-нет `kubectl`, поэтому используется отдельный запуск из
-[«Доставка kubeconfig из контейнера на хостовую машину»](/docs/ru/faq.md#доставка-kubeconfig-из-контейнера-на-хостовую-машину).
+`kubeconfig` и `-e api_endpoint=$CP1_IP` (значение `fetch_kubeconfig` по
+умолчанию уже `true`). В образе Ansible нет `kubectl`, а
+`scripts/ansible-docker.sh` не монтирует `~/.kube`, поэтому используется
+отдельный запуск от root с установкой `kubectl` и монтированием `~/.kube`
+в `/root/.kube` — см.
+[«Доставка kubeconfig из контейнера на хостовую машину»](/docs/ru/faq.md#доставка-kubeconfig-из-контейнера-на-хостовую-машину)
+и шаг 6 в [`QUICKSTART.md`](/QUICKSTART.md).
 
-При запуске Ansible в Docker kubeconfig из контейнера доставляется на хост
-в `~/.kube/config`. Адрес `server:` в kubeconfig нужно заменить на публичный IP
-(по умолчанию в инвентаре приватный IP, недоступный с хоста).
+При таком запуске kubeconfig из контейнера доставляется на хост в
+`~/.kube/config`, а `server:` в нём сразу указывает на публичный IP `cp1`
+(`-e api_endpoint=$CP1_IP`), поэтому ручная правка не требуется.
 
 Доступ к приложениям:
 
@@ -339,11 +348,12 @@ scripts/ansible-docker.sh ansible-playbook playbooks/argocd.yml -i inventory/gen
 http://<любой-node-ip>:30090     # логин admin, пароль из argocd_admin_password
 ```
 
-Удаление ArgoCD (вместе с demo-приложением):
+Удаление ArgoCD выполняется на сервере `cp1` (манифест рендерится туда в
+`/tmp/argocd.yaml`, namespace `argocd` создаётся отдельно):
 
 ```bash
-k3s kubectl delete -f files/manifests/argocd/install.yaml.j2 --wait=false
-k3s kubectl delete ns demo
+ssh -t deploy@<IP-сервера> 'sudo k3s kubectl delete -f /tmp/argocd.yaml --wait=false && \
+  sudo k3s kubectl delete ns argocd demo'
 ```
 
 ## Добавление worker-узла
@@ -377,6 +387,7 @@ scripts/ansible-docker.sh ansible-playbook playbooks/reset.yml -i inventory/prod
 ## Структура репозитория
 
 ```
+QUICKSTART.md               пошаговый quick start по развёртыванию с нуля
 ansible.cfg                 настройки Ansible (become_ask_pass, пути)
 docs/ru/terraform_readme.md инструкция по Terraform
 docs/ru/vendor.md           версии и источники upstream
@@ -385,7 +396,10 @@ docs/ru/docker.md           развёртывание инфраструкту�
 docs/ru/faq.md              частые проблемы, вопросы и замечания
 inventory/sample.yml        пример инвентаря
 inventory/generated.yml     инвентарь, сгенерированный Terraform (не коммитится)
+collections/requirements.yml коллекции Ansible
 terraform/                  создание ВМ, сети и inventory в Yandex Cloud
+terraform/.terraformrc.example пример ~/.terraformrc с зеркалом провайдера
+terraform/terraform.tfvars.example пример переменных Terraform
 scripts/tf-docker.sh        запуск Terraform в Docker (hashicorp/terraform)
 scripts/ansible-docker.sh   запуск Ansible в Docker (willhallonline/ansible)
 playbooks/site.yml          основной сценарий
@@ -414,8 +428,8 @@ argocd/apps/demo            демо-приложение, синхронизи�
 
 > **Совместимость ingress-nginx.** Контроллер `1.15.1` официально
 > тестировался с Kubernetes `1.31`-`1.35`; на k3s `1.37` он работает, но
-> находится вне официальной матрицы поддержки. Проект ingress-nginx переведён
-> в режим поддержки до марта 2026 года. Для долгосрочной эксплуатации
+> находится вне официальной матрицы поддержки. Проект ingress-nginx находится
+> в режиме поддержки (без активного развития). Для долгосрочной эксплуатации
 > рассмотрите Traefik или реализацию Gateway API.
 
 При обновлении Calico или ingress-nginx замените соответствующий манифест,
@@ -427,8 +441,8 @@ argocd/apps/demo            демо-приложение, синхронизи�
 
 ## Безопасность
 
-- Пароль sudo не хранится в репозитории - Ansible спрашивает его при запуске
-  (`become_ask_pass = True`).
+- Пароль sudo не хранится в репозитории — он запрашивается при запуске через
+  `--ask-become-pass` (`become_ask_pass` в `ansible.cfg` закомментирован).
 - `host_key_checking = False` удобно для одноразовых ВМ, но в постоянной
   инфраструктуре рекомендуется добавить ключи узлов в `known_hosts` и включить
   проверку.
